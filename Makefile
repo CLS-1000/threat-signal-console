@@ -7,18 +7,19 @@ BIN    := $(VENV)/bin
 DEMO   := demo-data
 
 .DEFAULT_GOAL := help
-.PHONY: help setup test lint check run ingest demo verify clean
+.PHONY: help setup test lint audit secrets check lock run ingest demo verify clean
 
 help: ## List the tasks
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  make %-8s %s\n", $$1, $$2}'
 
-$(BIN)/threat-signal-console: pyproject.toml
+$(BIN)/threat-signal-console: pyproject.toml requirements-dev.lock
 	$(PYTHON) -m venv $(VENV)
 	$(BIN)/python -m pip install --quiet --upgrade pip
-	$(BIN)/python -m pip install --quiet -e ".[dev]"
+	$(BIN)/python -m pip install --quiet -r requirements-dev.lock
+	$(BIN)/python -m pip install --quiet --no-deps -e .
 	@touch $@
 
-setup: $(BIN)/threat-signal-console ## Create .venv and install the package with dev tools
+setup: $(BIN)/threat-signal-console ## Create .venv and install the pinned versions in requirements-dev.lock
 
 test: setup ## Run the test suite
 	$(BIN)/pytest
@@ -27,7 +28,17 @@ lint: setup ## Lint (ruff) and type check (mypy)
 	$(BIN)/ruff check src tests examples
 	$(BIN)/mypy
 
-check: lint test ## Everything CI runs: lint, types, tests
+audit: setup ## Check the pinned dependencies for known vulnerabilities
+	$(BIN)/pip-audit -r requirements.lock -r requirements-dev.lock
+
+secrets: setup ## Scan tracked files for secrets against .secrets.baseline
+	git ls-files -z | xargs -0 $(BIN)/detect-secrets-hook --baseline .secrets.baseline
+
+check: lint test audit secrets ## Everything CI runs
+
+lock: ## Re-pin requirements*.lock from pyproject.toml (needs uv)
+	uv pip compile pyproject.toml --universal --python-version 3.11 -q -o requirements.lock --custom-compile-command "make lock"
+	uv pip compile pyproject.toml --extra dev --universal --python-version 3.11 -q -o requirements-dev.lock --custom-compile-command "make lock"
 
 ingest: setup ## Ingest the sources in config/sources.toml (live CISA KEV) into ./data
 	$(BIN)/threat-signal-console ingest
