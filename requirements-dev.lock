@@ -20,6 +20,8 @@ certifi==2026.11.20
     #   httpcore
     #   httpx
     #   requests
+cfgv==3.5.0
+    # via pre-commit
 charset-normalizer==3.5.3
     # via requests
 click==8.5.1
@@ -32,10 +34,15 @@ defusedxml==0.7.1
     # via py-serializable
 detect-secrets==1.5.0
     # via threat-signal-console (pyproject.toml)
+distlib==0.4.5
+    # via virtualenv
 fastapi==0.168.3
     # via threat-signal-console (pyproject.toml)
 filelock==4.7.0
-    # via cachecontrol
+    # via
+    #   cachecontrol
+    #   python-discovery
+    #   virtualenv
 h11==0.16.0
     # via
     #   httpcore
@@ -44,6 +51,8 @@ httpcore==1.0.9
     # via httpx
 httpx==0.29.0
     # via threat-signal-console (pyproject.toml)
+identify==2.6.20
+    # via pre-commit
 idna==3.22
     # via
     #   anyio
@@ -67,6 +76,8 @@ mypy-extensions==1.2.0
     # via
     #   librt
     #   mypy
+nodeenv==1.12.0
+    # via pre-commit
 opentelemetry-api==1.46.2
     # via fastapi
 packageurl-python==0.17.6
@@ -76,6 +87,7 @@ packaging==26.4
     #   pip-audit
     #   pip-requirements-parser
     #   pytest
+    #   virtualenv
 pathspec==1.1.1
     # via mypy
 pip==26.3.1
@@ -87,9 +99,13 @@ pip-audit==2.10.1
 pip-requirements-parser==32.0.1
     # via pip-audit
 platformdirs==4.16.0
-    # via pip-audit
+    # via
+    #   pip-audit
+    #   virtualenv
 pluggy==1.7.0
     # via pytest
+pre-commit==4.7.0
+    # via threat-signal-console (pyproject.toml)
 py-serializable==2.2.0
     # via cyclonedx-python-lib
 pydantic==2.14.4
@@ -106,8 +122,12 @@ pyparsing==3.3.4
     # via pip-requirements-parser
 pytest==9.2.0
     # via threat-signal-console (pyproject.toml)
+python-discovery==1.9.15
+    # via virtualenv
 pyyaml==6.0.5
-    # via detect-secrets
+    # via
+    #   detect-secrets
+    #   pre-commit
 requests==2.34.2
     # via
     #   cachecontrol
@@ -144,3 +164,5 @@ urllib3==2.8.1
     # via requests
 uvicorn==0.58.0
     # via threat-signal-console (pyproject.toml)
+virtualenv==21.19.0
+    # via pre-commit

@@ -35,7 +35,9 @@ def test_rebuild_reproduces_the_index(loaded):
     status = loaded.status()
     assert loaded.rebuild() == status["audit_events"]
     after = by_label(loaded)
-    assert {k: (v["state"], v["reason"], v["scores"]) for k, v in before.items()} == {k: (v["state"], v["reason"], v["scores"]) for k, v in after.items()}
+    assert {k: (v["state"], v["reason"], v["scores"]) for k, v in before.items()} == {
+        k: (v["state"], v["reason"], v["scores"]) for k, v in after.items()
+    }
     assert loaded.verify()["ok"]
 
 

@@ -7,7 +7,7 @@ BIN    := $(VENV)/bin
 DEMO   := demo-data
 
 .DEFAULT_GOAL := help
-.PHONY: help setup test lint audit secrets check lock run ingest demo verify clean
+.PHONY: help setup test lint format hooks audit secrets check lock run ingest demo demo-report verify clean
 
 help: ## List the tasks
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  make %-8s %s\n", $$1, $$2}'
@@ -24,9 +24,17 @@ setup: $(BIN)/threat-signal-console ## Create .venv and install the pinned versi
 test: setup ## Run the test suite
 	$(BIN)/pytest
 
-lint: setup ## Lint (ruff) and type check (mypy)
+lint: setup ## Check formatting, lint (ruff) and types (mypy)
+	$(BIN)/ruff format --check src tests examples
 	$(BIN)/ruff check src tests examples
 	$(BIN)/mypy
+
+format: setup ## Format the code (ruff format) and apply safe lint fixes
+	$(BIN)/ruff format src tests examples
+	$(BIN)/ruff check --fix src tests examples
+
+hooks: setup ## Install the pre-commit hooks
+	$(BIN)/pre-commit install
 
 audit: setup ## Check the pinned dependencies for known vulnerabilities
 	$(BIN)/pip-audit -r requirements.lock -r requirements-dev.lock
@@ -49,6 +57,9 @@ run: setup ## Serve the console on http://127.0.0.1:8000 using ./data
 demo: setup ## Load the synthetic example feeds into ./demo-data and serve them
 	$(BIN)/threat-signal-console --data-dir $(DEMO) ingest --sources examples/sources.toml
 	$(BIN)/threat-signal-console --data-dir $(DEMO) serve
+
+demo-report: setup ## Headless demo on the synthetic feeds: triage table, a verdict, chain check
+	$(BIN)/python examples/demo.py
 
 verify: setup ## Check the audit log hash chain in ./data
 	$(BIN)/threat-signal-console verify

@@ -15,8 +15,16 @@ def kev_doc(*entries):
 
 
 def kev_entry(cve="CVE-2026-1234", added="2026-11-10", **extra):
-    return {"cveID": cve, "vendorProject": "Example", "product": "Thing", "vulnerabilityName": "Example Thing Flaw",
-            "dateAdded": added, "shortDescription": "A flaw.", "dueDate": "2026-12-01", **extra}
+    return {
+        "cveID": cve,
+        "vendorProject": "Example",
+        "product": "Thing",
+        "vulnerabilityName": "Example Thing Flaw",
+        "dateAdded": added,
+        "shortDescription": "A flaw.",
+        "dueDate": "2026-12-01",
+        **extra,
+    }
 
 
 def test_kev_entry_becomes_an_observation():
@@ -31,7 +39,13 @@ def test_kev_entry_becomes_an_observation():
 
 def test_kev_rejects_bad_entries_and_skips_old_ones():
     source = Source(id="kev", name="KEV", kind="kev", tier=1, location="memory", max_age_days=30)
-    document = kev_doc(kev_entry(), kev_entry(cve="not-a-cve"), kev_entry(cve="CVE-2026-2", added="soon"), kev_entry(cve="CVE-2020-11111", added="2021-01-01"), "junk")
+    document = kev_doc(
+        kev_entry(),
+        kev_entry(cve="not-a-cve"),
+        kev_entry(cve="CVE-2026-2", added="soon"),
+        kev_entry(cve="CVE-2020-11111", added="2021-01-01"),
+        "junk",
+    )
     result = ingest.kev.normalize(source, document, NOW)
     assert len(result.observations) == 1 and len(result.rejected) == 3 and result.skipped_old == 1
 
@@ -48,13 +62,21 @@ def test_observation_id_is_stable_across_revisions():
 
 
 def stix_obj(kind="vulnerability", name="CVE-2026-5555", **extra):
-    return {"type": kind, "spec_version": "2.1", "id": f"{kind}--11111111-2222-4333-8444-555555555555",
-            "created": "2026-11-09T10:00:00.000Z", "modified": "2026-11-09T10:00:00.000Z", "name": name, **extra}
+    return {
+        "type": kind,
+        "spec_version": "2.1",
+        "id": f"{kind}--11111111-2222-4333-8444-555555555555",
+        "created": "2026-11-09T10:00:00.000Z",
+        "modified": "2026-11-09T10:00:00.000Z",
+        "name": name,
+        **extra,
+    }
 
 
 def test_stix_reads_cve_pattern_and_attack_references():
     obj = stix_obj(
-        "indicator", "Exploit source for CVE-2026-5555",
+        "indicator",
+        "Exploit source for CVE-2026-5555",
         description="Seen from 198.51.100.7.",
         pattern="[ipv4-addr:value = '198.51.100.9'] OR [file:hashes.'SHA-256' = 'AA" + "0" * 62 + "']",
         kill_chain_phases=[{"kill_chain_name": "mitre-attack", "phase_name": "initial-access"}],

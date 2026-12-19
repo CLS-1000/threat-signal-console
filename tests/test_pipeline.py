@@ -85,7 +85,12 @@ def test_verdict_outcome_is_derived_from_state(loaded):
     miss = pipeline.record_verdict(loaded, signals["CVE-2099-0003"]["signal_id"], "tester", "THREAT")
     quiet = pipeline.record_verdict(loaded, signals["CVE-2099-0005"]["signal_id"], "tester", "NOISE")
     tier = pipeline.record_verdict(loaded, signals["CVE-2099-0002"]["signal_id"], "tester", "WRONG_TIER")
-    assert [hit["outcome"], miss["outcome"], quiet["outcome"], tier["outcome"]] == ["TRUE_POSITIVE", "FALSE_NEGATIVE", "TRUE_NEGATIVE", None]
+    assert [hit["outcome"], miss["outcome"], quiet["outcome"], tier["outcome"]] == [
+        "TRUE_POSITIVE",
+        "FALSE_NEGATIVE",
+        "TRUE_NEGATIVE",
+        None,
+    ]
     assert hit["snapshot"]["scores"]["credibility"] == 0.8 and hit["snapshot"]["thresholds"]["velocity"] == 0.65
 
     report = calibration.report(loaded)
@@ -120,11 +125,17 @@ def test_calibration_makes_no_suggestion_when_scores_cannot_separate(store, tmp_
     objects = []
     for number in range(24):
         hour = number % 12
-        objects.append({
-            "type": "report", "spec_version": "2.1", "id": f"report--00000000-0000-4000-8000-{number:012d}",
-            "created": f"2026-11-10T{hour:02d}:00:00Z", "published": f"2026-11-10T{hour:02d}:00:00Z",
-            "name": f"CVE-2098-{1000 + number} advisory {number}", "description": f"distinct text number {number} " * 3,
-        })
+        objects.append(
+            {
+                "type": "report",
+                "spec_version": "2.1",
+                "id": f"report--00000000-0000-4000-8000-{number:012d}",
+                "created": f"2026-11-10T{hour:02d}:00:00Z",
+                "published": f"2026-11-10T{hour:02d}:00:00Z",
+                "name": f"CVE-2098-{1000 + number} advisory {number}",
+                "description": f"distinct text number {number} " * 3,
+            }
+        )
     feed = tmp_path / "feed.json"
     feed.write_text(json.dumps({"type": "bundle", "id": "bundle--x", "objects": objects}))
     pipeline.ingest_source(store, Source(id="vendor", name="Vendor", kind="stix", tier=2, location=str(feed)))
@@ -144,9 +155,13 @@ def test_calibration_suggests_pass_marks_that_fit_the_verdicts(store, tmp_path):
 
     def report_object(number, source_number):
         return {
-            "type": "report", "spec_version": "2.1", "id": f"report--00000000-0000-4000-8{source_number:03d}-{number:012d}",
-            "created": f"2026-11-10T{number % 12:02d}:00:00Z", "published": f"2026-11-10T{number % 12:02d}:00:00Z",
-            "name": f"CVE-2098-{2000 + number} advisory {number}", "description": f"distinct text number {number} " * 3,
+            "type": "report",
+            "spec_version": "2.1",
+            "id": f"report--00000000-0000-4000-8{source_number:03d}-{number:012d}",
+            "created": f"2026-11-10T{number % 12:02d}:00:00Z",
+            "published": f"2026-11-10T{number % 12:02d}:00:00Z",
+            "name": f"CVE-2098-{2000 + number} advisory {number}",
+            "description": f"distinct text number {number} " * 3,
         }
 
     vendor, second = tmp_path / "vendor.json", tmp_path / "second.json"

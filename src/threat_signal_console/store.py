@@ -192,9 +192,7 @@ class Store:
     @staticmethod
     def _head(conn: sqlite3.Connection) -> tuple[int, str, int]:
         """(last sequence number, last line hash, byte offset where the next line goes)."""
-        row = conn.execute(
-            "SELECT seq, line_hash, byte_offset + byte_length AS end FROM manifest ORDER BY seq DESC LIMIT 1"
-        ).fetchone()
+        row = conn.execute("SELECT seq, line_hash, byte_offset + byte_length AS end FROM manifest ORDER BY seq DESC LIMIT 1").fetchone()
         return (row["seq"], row["line_hash"], row["end"]) if row else (0, GENESIS_HASH, 0)
 
     # ------------------------------------------------------------------- writing
@@ -288,9 +286,7 @@ class Store:
                 except (json.JSONDecodeError, KeyError, TypeError) as error:
                     raise StoreError(f"Audit log line at byte {offset} is not a valid event: {error}") from error
                 if line_seq != seq + 1 or line_prev != prev_hash:
-                    raise StoreError(
-                        f"Audit log chain is broken at byte {offset} (expected seq {seq + 1} after hash {prev_hash[:12]}...)."
-                    )
+                    raise StoreError(f"Audit log chain is broken at byte {offset} (expected seq {seq + 1} after hash {prev_hash[:12]}...).")
                 apply_error = None
                 conn.execute("SAVEPOINT replay;")
                 try:
@@ -456,7 +452,9 @@ class Store:
             seen: dict[str, dict[str, Any]] = {}
             for obs in observations:
                 seen.setdefault(obs["source_id"], {"id": obs["source_id"], "name": obs["source_name"], "tier": obs["source_tier"]})
-            verdicts = [_verdict_row(item) for item in conn.execute("SELECT * FROM verdicts WHERE signal_id = ? ORDER BY seq DESC", (signal_id,))]
+            verdicts = [
+                _verdict_row(item) for item in conn.execute("SELECT * FROM verdicts WHERE signal_id = ? ORDER BY seq DESC", (signal_id,))
+            ]
             history = [
                 {"seq": item["seq"], "created_at": item["created_at"], "trigger": item["trigger"], **json.loads(item["payload"])}
                 for item in conn.execute("SELECT * FROM evaluations WHERE signal_id = ? ORDER BY seq DESC", (signal_id,))
@@ -471,7 +469,9 @@ class Store:
         return signal
 
     def list_verdicts(self, limit: int | None = None) -> list[dict[str, Any]]:
-        query = "SELECT v.*, s.title AS signal_title, s.subject_key FROM verdicts v LEFT JOIN signals s USING (signal_id) ORDER BY v.seq DESC"
+        query = (
+            "SELECT v.*, s.title AS signal_title, s.subject_key FROM verdicts v LEFT JOIN signals s USING (signal_id) ORDER BY v.seq DESC"
+        )
         with self.reader() as conn:
             rows = conn.execute(query + (" LIMIT ?" if limit else ""), (limit,) if limit else ())
             return [{**_verdict_row(row), "signal_title": row["signal_title"], "subject_key": row["subject_key"]} for row in rows]
@@ -511,7 +511,9 @@ class Store:
 
     def status(self) -> dict[str, Any]:
         with self.reader() as conn:
-            counts = {row["state"] or "UNEVALUATED": row["n"] for row in conn.execute("SELECT state, COUNT(*) AS n FROM signals GROUP BY state")}
+            counts = {
+                row["state"] or "UNEVALUATED": row["n"] for row in conn.execute("SELECT state, COUNT(*) AS n FROM signals GROUP BY state")
+            }
             seq, head_hash, size = self._head(conn)
             last_run = conn.execute("SELECT payload, created_at FROM ingest_runs ORDER BY seq DESC LIMIT 1").fetchone()
             sources = [
