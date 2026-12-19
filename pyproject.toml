@@ -11,6 +11,7 @@ requires-python = ">=3.11"
 license = { file = "LICENSE" }
 dependencies = [
     "fastapi>=0.115",
+    "pydantic>=2.0",
     "uvicorn>=0.32",
 ]
 
