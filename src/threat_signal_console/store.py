@@ -165,8 +165,7 @@ class Store:
     @contextmanager
     def _locked(self) -> Iterator[None]:
         """One writer at a time, across threads and across processes."""
-        with self._thread_lock:
-            handle = open(self._lock_path, "a+")
+        with self._thread_lock, open(self._lock_path, "a+") as handle:
             try:
                 if fcntl is not None:
                     fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
@@ -174,7 +173,6 @@ class Store:
             finally:
                 if fcntl is not None:
                     fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
-                handle.close()
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(str(self.db_path), timeout=30.0, isolation_level=None)

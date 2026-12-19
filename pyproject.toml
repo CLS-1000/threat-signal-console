@@ -16,7 +16,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "httpx>=0.27"]
+dev = ["pytest>=8", "httpx>=0.27", "ruff>=0.8", "mypy>=1.13"]
 
 [project.scripts]
 threat-signal-console = "threat_signal_console.cli:main"
@@ -33,3 +33,9 @@ pythonpath = ["src"]
 
 [tool.ruff]
 line-length = 140
+target-version = "py311"
+
+[tool.mypy]
+python_version = "3.11"
+files = ["src"]
+warn_unused_ignores = true
