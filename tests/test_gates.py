@@ -72,7 +72,12 @@ NOVEL = {"most_similar_signal": None, "max_similarity": 0.0, "new_indicator_coun
     [
         ({"volume": 0.4, "velocity": 1.0, "credibility": 1.0}, NOVEL, "DROPPED", "VOLUME_BELOW_FLOOR"),
         ({"volume": 1.0, "velocity": 1.0, "credibility": 0.3}, NOVEL, "DROPPED", "PROVENANCE_BELOW_FLOOR"),
-        ({"volume": 1.0, "velocity": 1.0, "credibility": 0.9}, {"most_similar_signal": "x", "max_similarity": 0.9, "new_indicator_count": 0, "most_similar_title": "X"}, "DROPPED", "REDUNDANT"),
+        (
+            {"volume": 1.0, "velocity": 1.0, "credibility": 0.9},
+            {"most_similar_signal": "x", "max_similarity": 0.9, "new_indicator_count": 0, "most_similar_title": "X"},
+            "DROPPED",
+            "REDUNDANT",
+        ),
         ({"volume": 1.0, "velocity": 0.7, "credibility": 0.9}, NOVEL, "ESCALATED", "PASSED_ALL_GATES"),
         ({"volume": 1.0, "velocity": 0.3, "credibility": 0.9}, NOVEL, "WATCHED", "VELOCITY_BELOW_THRESHOLD"),
         ({"volume": 1.0, "velocity": 0.9, "credibility": 0.5}, NOVEL, "WATCHED", "CREDIBILITY_BELOW_THRESHOLD"),

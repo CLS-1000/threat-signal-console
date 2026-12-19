@@ -190,7 +190,7 @@ def gate_novelty(
         explanation = f"No similar earlier signal among {len(earlier)} compared."
     else:
         explanation = (
-            f"Closest earlier signal is \"{best_match['title']}\" (similarity {best_similarity:.2f}); "
+            f'Closest earlier signal is "{best_match["title"]}" (similarity {best_similarity:.2f}); '
             f"{len(new_keys)} indicator(s) here that it lacks."
         )
     return score, {
@@ -238,7 +238,7 @@ def decide(scores: dict[str, float], novelty: dict[str, Any], thresholds: Thresh
             "REDUNDANT",
             "NOVELTY",
             f"Dropped: {novelty['max_similarity']:.2f} similar to an earlier signal "
-            f"(\"{novelty.get('most_similar_title')}\") and adds no new indicator.",
+            f'("{novelty.get("most_similar_title")}") and adds no new indicator.',
         )
     credible = credibility >= thresholds.credibility
     fast = velocity >= thresholds.velocity

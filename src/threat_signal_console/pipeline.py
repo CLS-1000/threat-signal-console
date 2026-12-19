@@ -102,7 +102,17 @@ def present(signal: dict[str, Any], thresholds: Thresholds) -> dict[str, Any]:
     """Flatten a stored signal for the API, deciding its state under the given thresholds."""
     evaluation = signal.pop("evaluation", None)
     if evaluation is None:
-        signal.update({"state": None, "reason": "NOT_EVALUATED", "failing_gate": None, "summary": "Not evaluated yet.", "scores": None, "detail": None, "as_of": None})
+        signal.update(
+            {
+                "state": None,
+                "reason": "NOT_EVALUATED",
+                "failing_gate": None,
+                "summary": "Not evaluated yet.",
+                "scores": None,
+                "detail": None,
+                "as_of": None,
+            }
+        )
         return signal
     decision = gates.decide(evaluation["scores"], evaluation["detail"]["novelty"], thresholds)
     signal.update(decision)
@@ -194,7 +204,9 @@ def record_verdict(store: Store, signal_id: str, analyst_id: str, call: str, not
         "snapshot": {
             "scores": evaluation["scores"],
             "thresholds": store.current_thresholds().to_dict(),
-            "novelty": {key: evaluation["detail"]["novelty"][key] for key in ("max_similarity", "most_similar_signal", "new_indicator_count")},
+            "novelty": {
+                key: evaluation["detail"]["novelty"][key] for key in ("max_similarity", "most_similar_signal", "new_indicator_count")
+            },
             "best_tier": signal["best_tier"],
             "sources": [source["id"] for source in signal["sources"]],
         },

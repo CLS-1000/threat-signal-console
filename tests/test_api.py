@@ -37,7 +37,9 @@ def test_signal_detail_carries_evidence(client):
 
 def test_verdict_round_trip(client):
     signal = find(client, "CVE-2099-0001")
-    created = client.post("/api/v1/verdicts", json={"signal_id": signal["signal_id"], "analyst_id": "tester", "call": "THREAT", "notes": "<script>x</script>"})
+    created = client.post(
+        "/api/v1/verdicts", json={"signal_id": signal["signal_id"], "analyst_id": "tester", "call": "THREAT", "notes": "<script>x</script>"}
+    )
     assert created.status_code == 201 and created.json()["outcome"] == "TRUE_POSITIVE"
     assert client.get("/api/v1/verdicts").json()[0]["notes"] == "<script>x</script>"  # stored as text; the page renders it as text
     assert client.get("/api/v1/calibration").json()["as_recorded"]["true_positive"] == 1
