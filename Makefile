@@ -7,7 +7,7 @@ BIN    := $(VENV)/bin
 DEMO   := demo-data
 
 .DEFAULT_GOAL := help
-.PHONY: help setup test run ingest demo verify clean
+.PHONY: help setup test lint check run ingest demo verify clean
 
 help: ## List the tasks
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  make %-8s %s\n", $$1, $$2}'
@@ -22,6 +22,12 @@ setup: $(BIN)/threat-signal-console ## Create .venv and install the package with
 
 test: setup ## Run the test suite
 	$(BIN)/pytest
+
+lint: setup ## Lint (ruff) and type check (mypy)
+	$(BIN)/ruff check src tests examples
+	$(BIN)/mypy
+
+check: lint test ## Everything CI runs: lint, types, tests
 
 ingest: setup ## Ingest the sources in config/sources.toml (live CISA KEV) into ./data
 	$(BIN)/threat-signal-console ingest

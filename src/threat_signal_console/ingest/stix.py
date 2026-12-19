@@ -115,9 +115,8 @@ def normalize(source: Source, document: Any, now: datetime | None = None):
         for ref in references:
             external_id = str(ref.get("external_id") or "")
             source_name = str(ref.get("source_name") or "").lower()
-            if source_name == "cve" or CVE_RE.fullmatch(external_id):
-                if CVE_RE.fullmatch(external_id):
-                    indicators.append({"type": "cve", "value": external_id.upper()})
+            if CVE_RE.fullmatch(external_id):
+                indicators.append({"type": "cve", "value": external_id.upper()})
             if source_name == "mitre-attack" and external_id:
                 techniques.append(external_id)
             if reference_url is None and str(ref.get("url") or "").startswith(("http://", "https://")):

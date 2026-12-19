@@ -82,6 +82,7 @@ def report(store: Store) -> dict[str, Any]:
             f"Needs at least {MIN_JUDGED}, with {MIN_PER_CLASS} or more of each."
         )
     else:
+        assert at_current is not None  # judged is non-empty on this branch (at least MIN_JUDGED signals)
         best = (at_current["f1"] or 0.0, 0.0, current.velocity, current.credibility)
         for velocity in SWEEP:
             for credibility in SWEEP:
