@@ -6,17 +6,19 @@ All notable changes to this project are listed here. The format follows [Keep a 
 
 ## [0.1.0] - 2026-12-19
 
-First release.
+This first release delivers the complete triage pipeline, from feed ingestion through analyst review, along with the tooling, testing, and documentation needed to run it reliably.
 
 ### Added
-- End-to-end pipeline: CISA KEV and STIX 2.1 ingest, four transparent gates, the triage decision, analyst verdicts, calibration, and a hash-chained audit log with a rebuildable SQLite index.
-- The console page and its API.
-- Synthetic example feeds, and `examples/demo.py` (`make demo-report`): a headless demo that shows every decision path, records a verdict and checks the chain.
-- One-command setup: `make setup`, `make test`, `make demo`, `make check` and friends (`make help`).
-- CI: ruff (lint and format), mypy, tests on Python 3.11 to 3.13, and a fresh-clone job that runs the demo feeds end to end.
-- Security: pinned `requirements*.lock`, Dependabot version updates into `develop`, `pip-audit` and `detect-secrets` checks, and `SECURITY.md`.
-- README written from the code, plus CONTRIBUTING, Code of Conduct, issue and PR templates, and this changelog.
-- Pre-commit hooks (`make hooks`), `.editorconfig` and `CODEOWNERS`.
+- **Ingestion** from the CISA Known Exploited Vulnerabilities catalog and from STIX 2.1 bundles, supplied either as a URL or as a local file.
+- **Triage** through four transparent gates (volume, velocity, credibility, and novelty), followed by a deterministic decision that classifies each signal as escalated, watched, or dropped and records the reason.
+- **Analyst review**, in which verdicts are recorded against each signal and a calibration report measures triage accuracy against them.
+- **An audit trail** consisting of an append-only, hash-chained log and a SQLite index that can be rebuilt from it at any time.
+- **A console page and API** that run locally without any external dependencies.
+- **Synthetic example feeds** and a headless demo (`make demo-report`) that exercises every decision path, records a verdict, and verifies the hash chain.
+- **One-command setup** through `make setup`, together with tasks for testing, running the demo, and running every quality check (see `make help`).
+- **Continuous integration** covering formatting, linting, and type checks, tests on Python 3.11 through 3.13, and a job that verifies a fresh clone works end to end.
+- **Security safeguards**, including pinned dependency versions, weekly Dependabot updates, dependency vulnerability audits, secret scanning, and a security policy.
+- **Documentation and project guidelines**, comprising a README written from the code, contributing guidelines, a code of conduct, issue and pull request templates, pre-commit hooks, an `.editorconfig`, and a `CODEOWNERS` file.
 
 [Unreleased]: https://github.com/CLS-1000/threat-signal-console/compare/v0.1.0...develop
 [0.1.0]: https://github.com/CLS-1000/threat-signal-console/releases/tag/v0.1.0
