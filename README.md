@@ -2,9 +2,13 @@
 
 [![CI](https://github.com/CLS-1000/threat-signal-console/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/CLS-1000/threat-signal-console/actions/workflows/ci.yml)
 [![Security](https://github.com/CLS-1000/threat-signal-console/actions/workflows/security.yml/badge.svg?branch=develop)](https://github.com/CLS-1000/threat-signal-console/actions/workflows/security.yml)
-[![License: Apache-2.0](https://img.shields.io/github/license/CLS-1000/threat-signal-console)](LICENSE)
+[![License: all rights reserved](https://img.shields.io/badge/license-all%20rights%20reserved-lightgrey)](LICENSE)
 [![Version](https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2FCLS-1000%2Fthreat-signal-console%2Fdevelop%2Fpyproject.toml&query=%24.project.version&label=version)](CHANGELOG.md)
 ![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue)
+
+> **[Early Development]** This project is still being built and tested. Features,
+> results and documentation may change. Check anything important against the
+> original source before relying on it.
 
 Threat Signal Console is a local tool for triaging cyber threat signals. It collects items from threat intelligence feeds, groups related reports under a single subject, and evaluates each subject through four transparent gates. Every signal is then classified as escalated, watched, or dropped, and the console shows the reasoning, evidence, and sources behind each decision. Analysts record verdicts on the results, and the console measures its own accuracy against them.
 
@@ -241,4 +245,6 @@ Guidance for reporting issues is in [CONTRIBUTING.md](CONTRIBUTING.md), and secu
 
 ## [License]
 
-Threat Signal Console is released under the Apache License 2.0. See [`LICENSE`](LICENSE) for the full text.
+© Matthew J. Lakamp. All rights reserved. This is not open source; see
+[`LICENSE`](LICENSE). Issues and data corrections are welcome; outside pull
+requests are not accepted.
