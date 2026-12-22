@@ -4,6 +4,9 @@ All notable changes to this project are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Changed
+- **License** changed from Apache-2.0 to all rights reserved. Copies already obtained under Apache-2.0 keep those terms.
+
 ## [0.1.0] - 2026-12-19
 
 This first release delivers the complete triage pipeline, from feed ingestion through analyst review, along with the tooling, testing, and documentation needed to run it reliably.
