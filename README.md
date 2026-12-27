@@ -21,7 +21,7 @@ The core pipeline is complete and covered by tests. Several capabilities that a 
 | Area | Status |
 |---|---|
 | CISA KEV ingestion | Working. Tested against the live feed on 2026-11-14 and 2026-12-18. |
-| STIX 2.1 ingestion from a URL or file | Working with the bundled synthetic feeds and in tests, but not yet run against a third-party production feed. The adapter reads structure rather than fully validating STIX, and it does not follow relationship objects. |
+| STIX 2.1 ingestion from a URL or file | Working. Tested against the published MITRE ATT&CK for ICS bundle on 2026-12-27. The adapter reads structure rather than fully validating STIX. Relationships are read; sightings are not. |
 | Four-gate scoring and triage decisions | Working. Deterministic and covered by tests. |
 | Console page | Working. Verified in headless Chromium. |
 | Analyst verdicts and calibration report | Working. |
@@ -90,7 +90,7 @@ The console processes data in a single, linear flow. Feed adapters read each sou
 ```
 sources.toml ──► ingest/kev.py, ingest/stix.py ──► observations
                                                        │
-                       pipeline.py: group by subject (CVE ID, else the STIX object)
+                       pipeline.py: group by subject (CVE ID, or the STIX object itself)
                                                        │
                        gates.py: volume · velocity · credibility · novelty (textsim.py)
                                                        │
@@ -102,6 +102,10 @@ sources.toml ──► ingest/kev.py, ingest/stix.py ──► observations
 ```
 
 An **observation** is a single item from a single source, such as one KEV entry or one STIX object. A **signal** combines every observation that concerns the same subject. Because the gates score each signal as of its most recent observation, a second source reporting the same CVE updates the scores of the existing signal rather than creating a new one.
+
+Threat entities are the exception. An attack pattern, campaign, infrastructure, intrusion set, malware, threat actor, or tool is always its own signal, even when its text names a CVE, so a group and its malware are never counted as extra reports of the vulnerability they use. Reports, indicators, incidents, and vulnerability objects that concern a single CVE still join that CVE's signal. Two feeds that describe the same group under different STIX IDs produce two signals, because names are not matched.
+
+A **link** connects two signals. It comes either from a STIX relationship that a source published or from a CVE that one of the signals names, and the inspector lists it under "Linked signals". Links are context only: they never count as mentions and never change a score. A relationship is stored once both of its ends are stored, and until then each ingest reports it as waiting.
 
 The repository is organized as follows:
 
@@ -203,7 +207,7 @@ The calibration panel, which is also available through `threat-signal-console ca
 
 ## [Audit Log]
 
-The authoritative record of everything the console knows is `data/audit_log.jsonl`, an append-only file containing one JSON event per line. The event types are `OBSERVATION`, `EVALUATION`, `VERDICT`, `THRESHOLDS`, and `INGEST_RUN`, and each event carries a sequence number along with the SHA-256 hash of the line before it. The file `data/index.sqlite` is a queryable copy of the log, and it can be deleted and rebuilt from the log at any time.
+The authoritative record of everything the console knows is `data/audit_log.jsonl`, an append-only file containing one JSON event per line. The event types are `OBSERVATION`, `RELATIONSHIP`, `EVALUATION`, `VERDICT`, `THRESHOLDS`, and `INGEST_RUN`, and each event carries a sequence number along with the SHA-256 hash of the line before it. The file `data/index.sqlite` is a queryable copy of the log, and it can be deleted and rebuilt from the log at any time.
 
 ```bash
 threat-signal-console verify     # check the hash chain and compare the log with the index
@@ -222,7 +226,7 @@ When the server is running, interactive API documentation is available at `/docs
 | Method and path | Purpose |
 |---|---|
 | `GET /api/v1/signals` | Lists all signals with their scores, state, reason, and gate detail. The `?velocity=` and `?credibility=` parameters preview alternative pass marks. |
-| `GET /api/v1/signals/{id}` | Returns a single signal with its observations, verdicts, and evaluation history. |
+| `GET /api/v1/signals/{id}` | Returns a single signal with its observations, links, verdicts, and evaluation history. |
 | `POST /api/v1/verdicts` | Records a verdict, given `signal_id`, `analyst_id`, `call` (`THREAT`, `NOISE`, or `WRONG_TIER`), and `notes`. |
 | `GET /api/v1/verdicts` | Lists recent verdicts. |
 | `GET` / `PUT /api/v1/thresholds` | Reads or saves thresholds. A `PUT` request requires `set_by`. |

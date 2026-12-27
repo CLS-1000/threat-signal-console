@@ -41,7 +41,7 @@ except ImportError:  # pragma: no cover
     fcntl = None  # type: ignore[assignment]
 
 GENESIS_HASH = "0" * 64
-EVENT_TYPES = ("OBSERVATION", "EVALUATION", "VERDICT", "THRESHOLDS", "INGEST_RUN")
+EVENT_TYPES = ("OBSERVATION", "RELATIONSHIP", "EVALUATION", "VERDICT", "THRESHOLDS", "INGEST_RUN")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS manifest (
@@ -80,6 +80,21 @@ CREATE TABLE IF NOT EXISTS observations (
     raw            TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_observations_signal ON observations (signal_id);
+CREATE INDEX IF NOT EXISTS idx_observations_object ON observations (object_key);
+CREATE TABLE IF NOT EXISTS relationships (
+    relationship_id   TEXT PRIMARY KEY,
+    source_id         TEXT NOT NULL,
+    source_name       TEXT NOT NULL,
+    relationship_type TEXT NOT NULL,
+    source_ref        TEXT NOT NULL,
+    target_ref        TEXT NOT NULL,
+    description       TEXT NOT NULL,
+    revoked           INTEGER NOT NULL,
+    content_hash      TEXT NOT NULL,
+    last_seq          INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_relationships_source ON relationships (source_ref);
+CREATE INDEX IF NOT EXISTS idx_relationships_target ON relationships (target_ref);
 CREATE TABLE IF NOT EXISTS signals (
     signal_id         TEXT PRIMARY KEY,
     subject_key       TEXT NOT NULL,
@@ -382,6 +397,73 @@ class Store:
             rows = conn.execute("SELECT observation_id, content_hash FROM observations WHERE source_id = ?", (source_id,))
             return {row["observation_id"]: row["content_hash"] for row in rows}
 
+    def observation_signals(self, source_id: str) -> dict[str, str]:
+        """Which signal each of a source's stored observations belongs to."""
+        with self.reader() as conn:
+            rows = conn.execute("SELECT observation_id, signal_id FROM observations WHERE source_id = ?", (source_id,))
+            return {row["observation_id"]: row["signal_id"] for row in rows}
+
+    def relationship_hashes(self, source_id: str) -> dict[str, str]:
+        with self.reader() as conn:
+            rows = conn.execute("SELECT relationship_id, content_hash FROM relationships WHERE source_id = ?", (source_id,))
+            return {row["relationship_id"]: row["content_hash"] for row in rows}
+
+    def object_keys(self) -> set[str]:
+        with self.reader() as conn:
+            return {row[0] for row in conn.execute("SELECT DISTINCT object_key FROM observations")}
+
+    def stix_observations_under_a_cve(self) -> list[dict[str, Any]]:
+        with self.reader() as conn:
+            rows = conn.execute(
+                "SELECT * FROM observations WHERE subject_key LIKE 'cve:%' AND json_extract(attributes, '$.stix_type') IS NOT NULL "
+                "ORDER BY first_seq"
+            )
+            return [_observation_row(row) for row in rows]
+
+    def links_for(self, signal_id: str) -> list[dict[str, Any]]:
+        """Every other signal this one is linked to, and why.
+
+        A link is either a STIX relationship a source published, or a CVE one of
+        them names. A named CVE is left out where a relationship already joins the pair.
+        """
+        with self.reader() as conn:
+            links = [
+                dict(row)
+                for row in conn.execute(
+                    """
+                    SELECT DISTINCT 'relationship' AS basis, 'outgoing' AS direction, other.signal_id AS signal_id,
+                           r.relationship_type AS type, r.source_name AS source_name, r.description AS description
+                    FROM observations own JOIN relationships r ON r.source_ref = own.object_key AND r.revoked = 0
+                         JOIN observations other ON other.object_key = r.target_ref
+                    WHERE own.signal_id = :id AND other.signal_id != :id
+                    UNION
+                    SELECT DISTINCT 'relationship', 'incoming', other.signal_id, r.relationship_type, r.source_name, r.description
+                    FROM observations own JOIN relationships r ON r.target_ref = own.object_key AND r.revoked = 0
+                         JOIN observations other ON other.object_key = r.source_ref
+                    WHERE own.signal_id = :id AND other.signal_id != :id
+                    ORDER BY 2 DESC, 4, 3
+                    """,
+                    {"id": signal_id},
+                )
+            ]
+            joined = {link["signal_id"] for link in links}
+            named = conn.execute(
+                """
+                SELECT DISTINCT 'named_cve' AS basis, 'outgoing' AS direction, s.signal_id AS signal_id,
+                       'names' AS type, o.source_name AS source_name, '' AS description
+                FROM observations o, json_each(o.cve_ids) cve JOIN signals s ON s.subject_key = 'cve:' || cve.value
+                WHERE o.signal_id = :id AND s.signal_id != :id
+                UNION
+                SELECT DISTINCT 'named_cve', 'incoming', o.signal_id, 'names', o.source_name, ''
+                FROM signals s, observations o, json_each(o.cve_ids) cve
+                WHERE s.signal_id = :id AND s.subject_key = 'cve:' || cve.value AND o.signal_id != :id
+                ORDER BY 2 DESC, 3
+                """,
+                {"id": signal_id},
+            )
+            links.extend(dict(row) for row in named if row["signal_id"] not in joined)
+        return links
+
     def signal_ids(self) -> list[str]:
         with self.reader() as conn:
             return [row[0] for row in conn.execute("SELECT signal_id FROM signals ORDER BY first_seen, signal_id")]
@@ -438,9 +520,16 @@ class Store:
             verdict_counts = {
                 row["signal_id"]: row["n"] for row in conn.execute("SELECT signal_id, COUNT(*) AS n FROM verdicts GROUP BY signal_id")
             }
+            kinds = {
+                row["signal_id"]: row["kind"]
+                for row in conn.execute(
+                    "SELECT signal_id, json_extract(attributes, '$.stix_type') AS kind FROM observations WHERE subject_key LIKE 'stix:%'"
+                )
+            }
             signals = []
             for row in conn.execute("SELECT * FROM signals ORDER BY last_seen DESC, signal_id"):
                 signals.append(_signal_row(row, sources.get(row["signal_id"], []), verdict_counts.get(row["signal_id"], 0)))
+                signals[-1]["kind"] = kinds.get(row["signal_id"]) or "vulnerability"
             return signals
 
     def get_signal(self, signal_id: str) -> dict[str, Any] | None:
@@ -460,6 +549,7 @@ class Store:
                 for item in conn.execute("SELECT * FROM evaluations WHERE signal_id = ? ORDER BY seq DESC", (signal_id,))
             ]
             signal = _signal_row(row, list(seen.values()), len(verdicts))
+        signal["kind"] = "vulnerability" if row["subject_key"].startswith("cve:") else observations[0]["attributes"].get("stix_type")
         signal["observations"] = observations
         signal["verdicts"] = verdicts
         signal["evaluation_history"] = [
@@ -552,6 +642,9 @@ def _apply_event(conn: sqlite3.Connection, envelope: dict[str, Any]) -> None:
     event_type = envelope["event_type"]
 
     if event_type == "OBSERVATION":
+        before = conn.execute(
+            "SELECT signal_id, subject_key FROM observations WHERE observation_id = ?", (payload["observation_id"],)
+        ).fetchone()
         conn.execute(
             """
             INSERT INTO observations (
@@ -560,9 +653,11 @@ def _apply_event(conn: sqlite3.Connection, envelope: dict[str, Any]) -> None:
                 cve_ids, indicators, techniques, tactics, reference_url, attributes, raw
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT (observation_id) DO UPDATE SET
+                signal_id = excluded.signal_id, subject_key = excluded.subject_key,
                 source_name = excluded.source_name, source_uri = excluded.source_uri, source_tier = excluded.source_tier,
                 title = excluded.title, description = excluded.description,
-                revised_at = excluded.ingested_at, revision = observations.revision + 1, last_seq = excluded.last_seq,
+                revised_at = CASE WHEN excluded.content_hash = observations.content_hash THEN observations.revised_at ELSE excluded.ingested_at END,
+                revision = observations.revision + (excluded.content_hash != observations.content_hash), last_seq = excluded.last_seq,
                 content_hash = excluded.content_hash, cve_ids = excluded.cve_ids, indicators = excluded.indicators,
                 techniques = excluded.techniques, tactics = excluded.tactics, reference_url = excluded.reference_url,
                 attributes = excluded.attributes, raw = excluded.raw
@@ -577,6 +672,27 @@ def _apply_event(conn: sqlite3.Connection, envelope: dict[str, Any]) -> None:
             ),
         )  # fmt: skip
         _refresh_signal(conn, payload["signal_id"], payload["subject_key"])
+        if before and before["signal_id"] != payload["signal_id"]:
+            _refresh_signal(conn, before["signal_id"], before["subject_key"])
+
+    elif event_type == "RELATIONSHIP":
+        conn.execute(
+            """
+            INSERT INTO relationships (
+                relationship_id, source_id, source_name, relationship_type, source_ref, target_ref, description, revoked,
+                content_hash, last_seq
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT (relationship_id) DO UPDATE SET
+                source_name = excluded.source_name, relationship_type = excluded.relationship_type,
+                source_ref = excluded.source_ref, target_ref = excluded.target_ref, description = excluded.description,
+                revoked = excluded.revoked, content_hash = excluded.content_hash, last_seq = excluded.last_seq
+            """,
+            (
+                payload["relationship_id"], payload["source_id"], payload["source_name"], payload["relationship_type"],
+                payload["source_ref"], payload["target_ref"], payload["description"], int(payload["revoked"]),
+                payload["content_hash"], seq,
+            ),
+        )  # fmt: skip
 
     elif event_type == "EVALUATION":
         conn.execute(
@@ -620,12 +736,18 @@ def _apply_event(conn: sqlite3.Connection, envelope: dict[str, Any]) -> None:
 
 
 def _refresh_signal(conn: sqlite3.Connection, signal_id: str, subject_key: str) -> None:
-    """Recompute a signal's headline fields from its observations."""
+    """Recompute a signal's headline fields from its observations, or drop it from the index if none are left.
+
+    Its evaluations and verdicts stay in the log and in their own tables.
+    """
     summary = conn.execute(
         "SELECT COUNT(*) AS n, COUNT(DISTINCT source_id) AS sources, MIN(source_tier) AS best_tier, "
         "MIN(observed_at) AS first_seen, MAX(observed_at) AS last_seen FROM observations WHERE signal_id = ?",
         (signal_id,),
     ).fetchone()
+    if summary["n"] == 0:
+        conn.execute("DELETE FROM signals WHERE signal_id = ?", (signal_id,))
+        return
     lead = conn.execute(
         "SELECT title, description FROM observations WHERE signal_id = ? ORDER BY source_tier, observed_at, observation_id LIMIT 1",
         (signal_id,),
@@ -687,6 +809,8 @@ def _summarize(envelope: dict[str, Any]) -> str:
     kind = envelope.get("event_type")
     if kind == "OBSERVATION":
         return f"{payload.get('source_name')}: {payload.get('title')}"
+    if kind == "RELATIONSHIP":
+        return f"{payload.get('source_name')}: {payload.get('source_ref')} {payload.get('relationship_type')} {payload.get('target_ref')}"
     if kind == "EVALUATION":
         return f"{payload.get('subject_label', payload.get('signal_id'))} is {payload.get('state')} ({payload.get('reason')}), trigger: {payload.get('trigger')}"
     if kind == "VERDICT":

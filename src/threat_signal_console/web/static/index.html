@@ -70,6 +70,7 @@
   .tag.DROPPED { color: var(--muted); background: rgba(100, 116, 139, .15); }
   .tag.cyan { color: var(--cyan); border-color: rgba(34, 211, 238, .4); }
   .tag.green { color: var(--green); border-color: rgba(52, 211, 153, .4); }
+  .link { background: none; border: 0; padding: 0; color: var(--cyan); font: inherit; cursor: pointer; text-align: left; text-decoration: underline; }
   .fail { color: var(--dim); }
   .box { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px; margin-top: 10px; }
   .box h3 { margin: 0 0 6px; font: 11px var(--mono); color: var(--dim); text-transform: uppercase; letter-spacing: .05em; }
@@ -202,6 +203,10 @@
 
 // ---------------------------------------------------------------- helpers
 const $ = (id) => document.getElementById(id);
+// A CVE is known by its ID; a STIX object has no short ID worth reading, so show its name.
+const isEntity = (signal) => !signal.label.startsWith("CVE-");
+const nameOf = (signal) => (isEntity(signal) ? signal.title : signal.label);
+const kindName = (kind) => (kind || "").replace(/-/g, " ");
 const stateTag = (signal) => h("span", { class: "tag " + signal.state + (signal.aged ? " aged" : ""), title: signal.aged ? "Escalated earlier; no longer current" : "" }, signal.state + (signal.aged ? " · AGED" : ""));
 const colorOf = (signal) => (signal.aged ? "#64748b" : COLORS[signal.state] || "#64748b");
 const COLORS = { ESCALATED: "#ef4444", WATCHED: "#f59e0b", DROPPED: "#64748b" };
@@ -432,11 +437,11 @@ function renderChart(signals) {
     const group = svg("g", { transform: "translate(" + point.px.toFixed(1) + "," + point.py.toFixed(1) + ")", style: "cursor:pointer" });
     if (chosen) group.append(svg("circle", { r: point.radius + 5, fill: "none", stroke: "#22d3ee", "stroke-width": 2, "stroke-dasharray": "3,2" }));
     group.append(svg("circle", { r: point.radius, fill: colorOf(signal), "fill-opacity": 0.8, stroke: chosen ? "#fff" : "#0a0e17", "stroke-width": chosen ? 2 : 1.2 }));
-    if ((showLabels && point.index === 0) || chosen) group.append(svg("text", { x: point.radius + 4, y: 3, fill: chosen ? "#fff" : "#cbd5e1", ...mono, "font-weight": chosen ? "700" : "400" }, signal.label.length > 22 ? signal.title.slice(0, 22) + "…" : signal.label));
+    if ((showLabels && point.index === 0) || chosen) group.append(svg("text", { x: point.radius + 4, y: 3, fill: chosen ? "#fff" : "#cbd5e1", ...mono, "font-weight": chosen ? "700" : "400" }, nameOf(signal).length > 22 ? nameOf(signal).slice(0, 22) + "…" : nameOf(signal)));
     group.addEventListener("click", () => select(signal.signal_id));
     group.addEventListener("mousemove", (event) => {
       tip.replaceChildren(
-        h("div", { style: "font-weight:700;color:#fff" }, signal.label),
+        h("div", { style: "font-weight:700;color:#fff" }, nameOf(signal)),
         h("div", { style: "color:#cbd5e1;margin-bottom:4px" }, signal.title),
         h("div", {}, "credibility " + f2(signal.scores.credibility) + " · velocity " + f2(signal.scores.velocity) + " · novelty " + f2(signal.scores.novelty)),
         h("div", { style: "margin-top:4px;color:" + (COLORS[signal.state] || "#94a3b8") }, signal.state + " · " + signal.reason),
@@ -474,7 +479,7 @@ function renderTable(signals, total) {
     };
     const score = (key) => h("td", { class: pass[key] ? "" : "fail" }, f2(scores[key]));
     body.append(h("tr", { class: signal.signal_id === state.selected ? "sel" : "", onclick: () => select(signal.signal_id) },
-      h("td", {}, h("div", { style: "font-weight:700" }, signal.label), h("div", { class: "title", title: signal.title }, signal.title)),
+      h("td", {}, h("div", { style: "font-weight:700" }, nameOf(signal)), h("div", { class: "title", title: signal.title }, isEntity(signal) ? kindName(signal.kind) : signal.title)),
       h("td", {}, h("span", { class: "tag" }, "T" + signal.best_tier)),
       h("td", {}, signal.source_count + " · " + signal.observation_count + " obs"),
       score("volume"), score("velocity"), score("credibility"), score("novelty"),
@@ -525,9 +530,9 @@ function renderInspector() {
 
   parts.push(h("div", {},
     h("div", { class: "row between" },
-      h("span", { class: "mono", style: "font-size:15px;font-weight:700" }, signal.label),
+      h("span", { class: "mono", style: "font-size:15px;font-weight:700" }, nameOf(signal)),
       stateTag(signal)),
-    h("div", { style: "font-weight:600;margin-top:2px" }, signal.title),
+    h("div", { style: "font-weight:600;margin-top:2px" }, isEntity(signal) ? kindName(signal.kind) : signal.title),
     signal.description ? h("div", { style: "color:var(--muted);margin-top:4px" }, signal.description) : null,
     h("div", { class: "small", style: "margin-top:4px" }, "First seen " + when(signal.first_seen) + " · last seen " + when(signal.last_seen))));
 
@@ -540,6 +545,22 @@ function renderInspector() {
     parts.push(h("div", { class: "small", style: "margin-top:10px" }, "Loading evidence…"));
     host.replaceChildren(...parts);
     return;
+  }
+
+  if (detail.links.length) {
+    parts.push(h("div", { class: "box" },
+      h("h3", {}, "Linked signals · " + detail.links.length),
+      h("div", { class: "small", style: "margin-bottom:4px" }, "Context only: links never change a score."),
+      detail.links.slice(0, 50).map((link) => {
+        const other = h("button", { class: "link", onclick: () => select(link.signal_id) }, nameOf(link));
+        const words = " " + link.type.replace(/-/g, " ") + " ";
+        return h("div", { class: "obs", title: link.description },
+          h("div", { class: "row between" },
+            link.direction === "outgoing" ? h("span", {}, "This" + words, other) : h("span", {}, other, words + "this"),
+            stateTag(link)),
+          h("div", { class: "small" }, kindName(link.kind) + " · " + (link.basis === "relationship" ? "relationship published by " : "CVE named by ") + link.source_name));
+      }),
+      detail.links.length > 50 ? h("div", { class: "small" }, "Showing the first 50.") : null));
   }
 
   // Provenance: every observation behind the signal, with where it came from.
@@ -665,7 +686,7 @@ async function submitVerdict(call, analyst, notes) {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ signal_id: signal.signal_id, analyst_id: analyst, call: call, notes: notes.trim() || null }),
     });
-    toast("Verdict logged for " + signal.label + " (audit seq " + verdict.seq + ").");
+    toast("Verdict logged for " + nameOf(signal) + " (audit seq " + verdict.seq + ").");
     state.detail = null;
     await loadSignals();
     await loadDetail();

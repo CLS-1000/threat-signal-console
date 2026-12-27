@@ -100,6 +100,9 @@ def _run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
                 f"{run['rejected']} rejected, {run['skipped_old']} older than the cutoff; "
                 f"{run['signals_evaluated']} signal(s) evaluated"
             )
+            if run["links_stored"] or run["links_waiting"]:
+                waiting = f", {run['links_waiting']} waiting for an item that is not stored" if run["links_waiting"] else ""
+                print(f"    {run['links_stored']} link(s) stored{waiting}")
             for reason in run.get("rejected_examples", []):
                 print(f"    rejected: {reason}")
             if run["signals_rescored"]:

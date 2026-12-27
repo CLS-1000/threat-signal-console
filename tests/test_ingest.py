@@ -105,7 +105,7 @@ def test_stix_skips_non_signal_types_and_rejects_bad_ids():
         "junk",
     ]
     result = ingest.stix.normalize(STIX, objects, NOW)
-    assert result.observations == [] and len(result.rejected) == 3
+    assert result.observations == [] and len(result.rejected) == 4  # the relationship has no ends
 
 
 def test_normalize_rejects_non_json():

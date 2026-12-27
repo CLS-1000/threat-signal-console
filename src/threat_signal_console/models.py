@@ -104,6 +104,35 @@ class Source:
 
 
 @dataclass
+class Relationship:
+    """One source's statement that two of its objects are linked, such as malware "exploits" a vulnerability.
+
+    Links are context for the analyst. They are never counted as mentions and never change a score.
+    """
+
+    source_id: str
+    source_name: str
+    object_key: str
+    relationship_type: str
+    source_ref: str
+    target_ref: str
+    description: str
+    revoked: bool
+    raw: dict[str, Any]
+
+    @property
+    def content_hash(self) -> str:
+        return sha256_hex(canonical_json(self.raw))
+
+    @property
+    def relationship_id(self) -> str:
+        return "rel-" + sha256_hex(f"{self.source_id}\n{self.object_key}")[:20]
+
+    def to_payload(self) -> dict[str, Any]:
+        return {**asdict(self), "relationship_id": self.relationship_id, "content_hash": self.content_hash}
+
+
+@dataclass
 class Observation:
     """One normalized item from one source.
 

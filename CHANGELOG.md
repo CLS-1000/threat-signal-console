@@ -8,10 +8,15 @@ All notable changes to this project are listed here. The format follows [Keep a 
 - **KEV listing rule.** A credible CISA KEV entry escalates without a velocity spike if it was at most 7 days old when first stored (`KEV_RECENT`) or is linked to ransomware (`KEV_RANSOMWARE`). The number of days is set with `thresholds --kev-recent-days`.
 - **Aging.** Escalations that are no longer current are marked as aged and left out of the escalated count. The audit log is not changed.
 - **Scoring version** on every evaluation and verdict. Stored signals are re-scored on the next ingest after the rules change, and calibration measures only verdicts made under the current version.
+- **Linked signals.** STIX relationships are stored and shown in the inspector and the API, together with signals that name the same CVE. Links never change a score.
 - `serve --as-of`, which judges ages from a fixed date so that dated example data displays as intended.
 
 ### Changed
+- **Threat entities are separate signals.** Attack patterns, campaigns, infrastructure, intrusion sets, malware, threat actors, and tools no longer merge into the signal of a CVE they name. Entities merged by an earlier version are separated on the next successful ingest.
 - **License** changed from Apache-2.0 to all rights reserved. Copies already obtained under Apache-2.0 keep those terms.
+
+### Fixed
+- A revised item that names a different CVE now moves to that CVE's signal instead of staying with the old one.
 
 ## [0.1.0] - 2026-12-19
 
