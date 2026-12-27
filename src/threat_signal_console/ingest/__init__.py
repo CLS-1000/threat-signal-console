@@ -12,7 +12,7 @@ from pathlib import Path
 
 from threat_signal_console import __version__
 from threat_signal_console.ingest import kev, stix
-from threat_signal_console.models import Observation, Source
+from threat_signal_console.models import Observation, Relationship, Source
 
 MAX_FEED_BYTES = 50 * 1024 * 1024
 ADAPTERS = {"kev": kev.normalize, "stix": stix.normalize}
@@ -27,6 +27,7 @@ class NormalizeResult:
     observations: list[Observation] = field(default_factory=list)
     rejected: list[str] = field(default_factory=list)  # one reason per item the adapter refused
     skipped_old: int = 0
+    relationships: list[Relationship] = field(default_factory=list)
 
 
 def fetch(location: str, timeout: float = 30.0, attempts: int = 3) -> bytes:

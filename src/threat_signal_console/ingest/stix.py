@@ -2,7 +2,7 @@
 
 This is a light structural reader, not a full STIX validator: it checks that each
 object has a matching ``type`` and ``id`` and reads the common fields. Relationship
-objects are not followed.
+objects between two signal types are read as links; other relationships are ignored.
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ from typing import Any
 from threat_signal_console.models import (
     CVE_RE,
     Observation,
+    Relationship,
     Source,
     dedupe_indicators,
     indicators_from_text,
@@ -36,6 +37,19 @@ SIGNAL_TYPES = {
     "threat-actor",
     "tool",
     "vulnerability",
+}
+
+# Things that exist apart from any one CVE. Naming a CVE does not make a threat group
+# that CVE, so each of these is always its own signal. The remaining types (report,
+# indicator, incident, vulnerability) are reporting about a subject and may join a CVE's signal.
+ENTITY_TYPES = {
+    "attack-pattern",
+    "campaign",
+    "infrastructure",
+    "intrusion-set",
+    "malware",
+    "threat-actor",
+    "tool",
 }
 
 # [ipv4-addr:value = '198.51.100.7'], [file:hashes.'SHA-256' = '...'], and so on.
@@ -82,8 +96,11 @@ def normalize(source: Source, document: Any, now: datetime | None = None):
         if not isinstance(object_type, str) or not isinstance(object_id, str):
             result.rejected.append(f"object {position}: missing type or id")
             continue
+        if object_type == "relationship":
+            _read_relationship(source, obj, object_id, position, result)
+            continue
         if object_type not in SIGNAL_TYPES:
-            continue  # identities, markings, relationships, observables: not signals
+            continue  # identities, markings, observables: not signals
         match = STIX_ID_RE.match(object_id)
         if not match or match.group(1) != object_type:
             result.rejected.append(f"object {position}: id {object_id!r} does not match type {object_type!r}")
@@ -141,7 +158,7 @@ def normalize(source: Source, document: Any, now: datetime | None = None):
                 source_uri=source.location,
                 source_tier=source.tier,
                 object_key=object_id,
-                subject_key=_subject_key(name, cve_ids, object_id),
+                subject_key=subject_key_for(object_type, name, cve_ids, object_id),
                 title=name or (pattern[:120] if pattern else f"{object_type} {object_id[-12:]}"),
                 description=description,
                 observed_at=to_iso(observed),
@@ -157,12 +174,38 @@ def normalize(source: Source, document: Any, now: datetime | None = None):
     return result
 
 
-def _subject_key(name: str, cve_ids: list[str], object_id: str) -> str:
+def _read_relationship(source: Source, obj: dict[str, Any], object_id: str, position: int, result: Any) -> None:
+    kind, ends = obj.get("relationship_type"), (obj.get("source_ref"), obj.get("target_ref"))
+    matches = [STIX_ID_RE.match(end) if isinstance(end, str) else None for end in ends]
+    own = STIX_ID_RE.match(object_id)
+    if not own or own.group(1) != "relationship" or not isinstance(kind, str) or not kind or None in matches:
+        result.rejected.append(f"object {position}: relationship needs a valid id, relationship_type, source_ref and target_ref")
+        return
+    if any(match.group(1) not in SIGNAL_TYPES for match in matches if match):
+        return  # one end is an identity, mitigation or similar: nothing here to link to
+    result.relationships.append(
+        Relationship(
+            source_id=source.id,
+            source_name=source.name,
+            object_key=object_id,
+            relationship_type=kind[:100],
+            source_ref=str(ends[0]),
+            target_ref=str(ends[1]),
+            description=str(obj.get("description") or "").strip(),
+            revoked=obj.get("revoked") is True,
+            raw=obj,
+        )
+    )
+
+
+def subject_key_for(object_type: str, name: str, cve_ids: list[str], object_id: str) -> str:
     """Decide what a STIX object is about.
 
-    A CVE named in the title wins; otherwise a single CVE anywhere in the object;
+    An entity is about itself. For anything else, a CVE named in the title wins; otherwise a single CVE anywhere in the object;
     otherwise the object stands as its own subject.
     """
+    if object_type in ENTITY_TYPES:
+        return f"stix:{object_id}"
     in_name = CVE_RE.search(name)
     if in_name:
         return f"cve:{in_name.group(0).upper()}"

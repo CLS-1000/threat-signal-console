@@ -7,10 +7,15 @@ from typing import Any
 
 from threat_signal_console import gates, ingest
 from threat_signal_console.gates import Thresholds
-from threat_signal_console.models import Source, parse_time, sha256_hex, to_iso
+from threat_signal_console.ingest.stix import subject_key_for
+from threat_signal_console.models import Relationship, Source, parse_time, sha256_hex, signal_id_for, to_iso
 from threat_signal_console.store import Store, new_verdict_id
 from threat_signal_console.textsim import Corpus
 
+OBSERVATION_FIELDS = (
+    "observation_id", "signal_id", "source_id", "source_name", "source_uri", "source_tier", "object_key", "subject_key", "title",
+    "description", "observed_at", "raw", "cve_ids", "indicators", "techniques", "tactics", "reference_url", "attributes", "content_hash",
+)  # fmt: skip
 VERDICT_CALLS = ("THREAT", "NOISE", "WRONG_TIER")
 
 
@@ -31,6 +36,8 @@ def ingest_source(store: Store, source: Source, now: datetime | None = None) -> 
         "unchanged": 0,
         "rejected": 0,
         "skipped_old": 0,
+        "links_stored": 0,
+        "links_waiting": 0,
         "signals_evaluated": 0,
     }
     try:
@@ -48,6 +55,7 @@ def ingest_source(store: Store, source: Source, now: datetime | None = None) -> 
     run["skipped_old"] = result.skipped_old
 
     known = store.observation_hashes(source.id)
+    grouped_under = store.observation_signals(source.id)
     latest = {obs.observation_id: obs for obs in result.observations}  # last one wins on repeats in a feed
     events = []
     affected: set[str] = set()
@@ -59,8 +67,11 @@ def ingest_source(store: Store, source: Source, now: datetime | None = None) -> 
         run["revised" if previous_hash else "new"] += 1
         events.append(("OBSERVATION", observation.to_payload()))
         affected.add(observation.signal_id)
+        affected.add(grouped_under.get(observation.observation_id, observation.signal_id))  # a revision can change the subject
 
     store.write(events)
+    affected |= regroup_entities(store)
+    run["links_stored"], run["links_waiting"] = _store_links(store, source, result.relationships)
     run["signals_evaluated"] = len(evaluate_signals(store, affected, trigger="observation"))
     outdated = [
         signal_id
@@ -70,6 +81,40 @@ def ingest_source(store: Store, source: Source, now: datetime | None = None) -> 
     run["signals_rescored"] = len(evaluate_signals(store, outdated, trigger="scoring_version"))
     store.write([("INGEST_RUN", run)])
     return run
+
+
+def _store_links(store: Store, source: Source, relationships: list[Relationship]) -> tuple[int, int]:
+    """Store new or changed links whose two ends are both stored. Returns (stored, still waiting for an end)."""
+    known, objects = store.relationship_hashes(source.id), store.object_keys()
+    events, waiting = [], 0
+    for link in {item.relationship_id: item for item in relationships}.values():
+        if known.get(link.relationship_id) == link.content_hash:
+            continue
+        if link.relationship_id not in known and not {link.source_ref, link.target_ref} <= objects:
+            waiting += 1  # the feed is read again on the next ingest, so nothing is lost
+            continue
+        events.append(("RELATIONSHIP", link.to_payload()))
+    store.write(events)
+    return len(events), waiting
+
+
+def regroup_entities(store: Store) -> set[str]:
+    """Move entities that an earlier release filed under a CVE into signals of their own.
+
+    Works from what is stored, so it does not need the feed to publish them again.
+    Returns every signal that gained or lost an observation.
+    """
+    events, touched = [], set()
+    for stored in store.stix_observations_under_a_cve():
+        subject_key = subject_key_for(stored["attributes"]["stix_type"], stored["title"], stored["cve_ids"], stored["object_key"])
+        if subject_key == stored["subject_key"] or not subject_key.startswith("stix:"):
+            continue
+        moved = {key: stored[key] for key in OBSERVATION_FIELDS}
+        moved.update(subject_key=subject_key, signal_id=signal_id_for(subject_key))
+        events.append(("OBSERVATION", moved))
+        touched |= {stored["signal_id"], moved["signal_id"]}
+    store.write(events)
+    return touched
 
 
 def evaluate_signals(store: Store, signal_ids: set[str] | list[str], trigger: str) -> list[dict[str, Any]]:
@@ -159,6 +204,22 @@ def list_signals(store: Store, overrides: dict[str, float] | None = None, now: d
         "counts": counts,
         "signals": signals,
     }
+
+
+def signal_detail(store: Store, signal_id: str, now: datetime | None = None) -> dict[str, Any] | None:
+    """One signal with its evidence, and the signals it is linked to. Links do not affect its scores."""
+    found = store.get_signal(signal_id)
+    if found is None:
+        return None
+    signal = present(found, store.current_thresholds(), now)
+    links = store.links_for(signal_id)
+    others = {item["signal_id"]: item for item in list_signals(store, now=now)["signals"]} if links else {}
+    signal["links"] = [
+        {**link, **{key: others[link["signal_id"]][key] for key in ("label", "title", "kind", "state", "reason", "aged")}}
+        for link in links
+        if link["signal_id"] in others
+    ]
+    return signal
 
 
 def set_thresholds(store: Store, changes: dict[str, float], set_by: str) -> dict[str, Any]:

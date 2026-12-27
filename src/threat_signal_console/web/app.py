@@ -73,10 +73,10 @@ def create_app(data_dir: str | Path | None = None, as_of: datetime | None = None
 
     @app.get("/api/v1/signals/{signal_id}")
     def signal(signal_id: str) -> dict[str, Any]:
-        found = store.get_signal(signal_id)
+        found = pipeline.signal_detail(store, signal_id, as_of)
         if found is None:
             raise HTTPException(status_code=404, detail="No such signal")
-        return pipeline.present(found, store.current_thresholds(), as_of)
+        return found
 
     @app.get("/api/v1/verdicts")
     def verdicts(limit: int = Query(100, ge=1, le=1000)) -> list[dict[str, Any]]:
