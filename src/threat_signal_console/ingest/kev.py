@@ -38,6 +38,7 @@ def normalize(source: Source, document: Any, now: datetime | None = None):
 
         title = str(entry.get("vulnerabilityName") or cve_id).strip()
         attributes = {
+            "kev_listing": True,
             "vendor": entry.get("vendorProject"),
             "product": entry.get("product"),
             "due_date": entry.get("dueDate"),

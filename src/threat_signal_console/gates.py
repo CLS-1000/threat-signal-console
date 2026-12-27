@@ -12,12 +12,18 @@ the signal as of its newest observation.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from statistics import mean, pstdev
 from typing import Any
 
 from threat_signal_console.models import indicator_key, parse_time
 from threat_signal_console.textsim import Corpus
+
+# Version of the scoring rules. Raise it whenever a gate, a constant below or a
+# decision rule changes: signals are then re-scored on the next ingest, and
+# calibration stops mixing verdicts made under different rules.
+# 1 = the first release (records without a version). 2 = the KEV listing rule.
+SCORING_VERSION = 2
 
 # Gate 01: how much one mention counts toward volume, by source tier.
 TIER_WEIGHT = {1: 4.0, 2: 2.0, 3: 1.0, 4: 0.5}
@@ -37,6 +43,11 @@ CORROBORATION_MAX = 0.10
 # Gate 04: earlier signals older than this are not compared.
 NOVELTY_WINDOW_DAYS = 30
 
+# An escalation is no longer current when nothing new was observed for this many
+# days. One made only because the KEV listing was recent lasts as long as "recent".
+ESCALATION_CURRENT_DAYS = 30
+KEV_RECENT_DAYS_MAX = 365
+
 ESCALATED = "ESCALATED"
 WATCHED = "WATCHED"
 DROPPED = "DROPPED"
@@ -49,6 +60,7 @@ class Thresholds:
     volume_floor: float = 0.50  # Gate 01 floor
     provenance_floor: float = 0.40  # Gate 03 hard floor, checked before the pass mark
     similarity_ceiling: float = 0.85  # Gate 04: at or above this with nothing new = redundant
+    kev_recent_days: float = 7.0  # KEV rule: a listing this many days old or newer is recent
 
     def to_dict(self) -> dict[str, float]:
         return asdict(self)
@@ -58,8 +70,9 @@ class Thresholds:
         known = {key: float(values[key]) for key in cls.__dataclass_fields__ if values.get(key) is not None}
         thresholds = cls(**known)
         for name, value in thresholds.to_dict().items():
-            if not 0.0 <= value <= 1.0:
-                raise ValueError(f"{name} must be between 0 and 1, got {value}")
+            highest = KEV_RECENT_DAYS_MAX if name == "kev_recent_days" else 1
+            if not 0.0 <= value <= highest:
+                raise ValueError(f"{name} must be between 0 and {highest}, got {value}")
         return thresholds
 
 
@@ -205,8 +218,53 @@ def gate_novelty(
     }
 
 
-def decide(scores: dict[str, float], novelty: dict[str, Any], thresholds: Thresholds) -> dict[str, Any]:
-    """Turn four scores into ESCALATED, WATCHED or DROPPED. First matching rule wins."""
+def _days_between(earlier: str, later: datetime) -> int:
+    """Whole calendar days in UTC. KEV dates carry no time of day, so hours would mislead."""
+    return (later.astimezone(UTC).date() - parse_time(earlier).astimezone(UTC).date()).days
+
+
+def kev_listing(observations: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """What the KEV catalog says about this signal, or None if it is not listed.
+
+    The listing's age is taken when the console first stored it, not when this
+    runs, so scoring the same observations again always gives the same answer.
+    """
+    listings = []
+    for obs in observations:
+        # Attributes are written by our adapters, never copied from a feed's own keys.
+        # Listings stored before the kev_listing marker existed still have the ransomware field.
+        attributes = obs.get("attributes") or {}
+        if attributes.get("kev_listing") or "known_ransomware_use" in attributes:
+            listings.append(obs)
+    if not listings:
+        return None
+    first = min(listings, key=lambda obs: (obs["observed_at"], obs["observation_id"]))
+    return {
+        "listed_at": first["observed_at"],
+        "days_listed_when_first_seen": _days_between(first["observed_at"], parse_time(first["ingested_at"])),
+        "ransomware": any(str(obs["attributes"].get("known_ransomware_use", "")).strip().lower() == "known" for obs in listings),
+    }
+
+
+def escalation_age(evaluation: dict[str, Any], thresholds: Thresholds, now: datetime) -> dict[str, Any]:
+    """Is an escalation still current? This is the one place that reads the clock.
+
+    Nothing is re-scored or logged: the signal keeps the state it was given, and
+    this only says whether that state is still news.
+    """
+    since, limit = evaluation["as_of"], float(ESCALATION_CURRENT_DAYS)
+    if evaluation["reason"] == "KEV_RECENT":
+        since, limit = evaluation["detail"]["kev"]["listed_at"], thresholds.kev_recent_days
+    age = max(0, _days_between(since, now))
+    return {"aged": evaluation["state"] == ESCALATED and age > limit, "age_days": age}
+
+
+def decide(scores: dict[str, float], novelty: dict[str, Any], thresholds: Thresholds, kev: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Turn four scores into ESCALATED, WATCHED or DROPPED. First matching rule wins.
+
+    A KEV listing means exploitation is confirmed, so a recent or ransomware-linked
+    one stands in for the velocity gate. It does not excuse any other gate.
+    """
     volume, velocity, credibility = scores["volume"], scores["velocity"], scores["credibility"]
     redundant = (
         novelty.get("most_similar_signal") is not None
@@ -250,6 +308,22 @@ def decide(scores: dict[str, float], novelty: dict[str, Any], thresholds: Thresh
             f"Escalated: credibility {credibility:.2f} and velocity {velocity:.2f} both meet their pass marks "
             f"({thresholds.credibility:.2f} and {thresholds.velocity:.2f}).",
         )
+    if credible and kev and kev["ransomware"]:
+        return outcome(
+            ESCALATED,
+            "KEV_RANSOMWARE",
+            None,
+            f"Escalated: listed in the KEV catalog as used in ransomware campaigns, and credible ({credibility:.2f}). "
+            f"Velocity ({velocity:.2f}) is not required for these.",
+        )
+    if credible and kev and kev["days_listed_when_first_seen"] <= thresholds.kev_recent_days:
+        return outcome(
+            ESCALATED,
+            "KEV_RECENT",
+            None,
+            f"Escalated: added to the KEV catalog on {kev['listed_at'][:10]}, within {thresholds.kev_recent_days:g} day(s) of "
+            f"reaching this console, and credible ({credibility:.2f}). Velocity ({velocity:.2f}) is not required for these.",
+        )
     if credible:
         return outcome(
             WATCHED,
@@ -289,11 +363,13 @@ def evaluate(
     credibility, credibility_detail = gate_credibility(observations)
     novelty, novelty_detail = gate_novelty(signal_id, indicators, earlier, corpus)
     scores = {"volume": volume, "velocity": velocity, "credibility": credibility, "novelty": novelty}
-    decision = decide(scores, novelty_detail, thresholds)
+    kev = kev_listing(observations)
+    decision = decide(scores, novelty_detail, thresholds, kev)
     return {
         "signal_id": signal_id,
         "as_of": as_of.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "scores": scores,
+        "scoring_version": SCORING_VERSION,
         "thresholds": thresholds.to_dict(),
         **decision,
         "detail": {
@@ -301,6 +377,7 @@ def evaluate(
             "velocity": velocity_detail,
             "credibility": credibility_detail,
             "novelty": novelty_detail,
+            "kev": kev,
         },
         "observation_ids": sorted(obs["observation_id"] for obs in observations),
     }

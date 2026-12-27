@@ -5,6 +5,8 @@ PYTHON ?= python3
 VENV   := .venv
 BIN    := $(VENV)/bin
 DEMO   := demo-data
+# The example feeds are dated, so the demo judges their age from then.
+DEMO_DATE := 2026-11-11
 
 .DEFAULT_GOAL := help
 .PHONY: help setup test lint format hooks audit secrets check lock run ingest demo demo-report verify clean
@@ -56,7 +58,7 @@ run: setup ## Serve the console on http://127.0.0.1:8000 using ./data
 
 demo: setup ## Load the synthetic example feeds into ./demo-data and serve them
 	$(BIN)/threat-signal-console --data-dir $(DEMO) ingest --sources examples/sources.toml
-	$(BIN)/threat-signal-console --data-dir $(DEMO) serve
+	$(BIN)/threat-signal-console --data-dir $(DEMO) serve --as-of $(DEMO_DATE)
 
 demo-report: setup ## Headless demo on the synthetic feeds: triage table, a verdict, chain check
 	$(BIN)/python examples/demo.py

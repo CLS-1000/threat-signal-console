@@ -463,7 +463,10 @@ class Store:
         signal["observations"] = observations
         signal["verdicts"] = verdicts
         signal["evaluation_history"] = [
-            {key: item[key] for key in ("seq", "created_at", "trigger", "state", "reason", "scores", "thresholds", "summary")}
+            {
+                **{key: item[key] for key in ("seq", "created_at", "trigger", "state", "reason", "scores", "thresholds", "summary")},
+                "scoring_version": item.get("scoring_version", 1),
+            }
             for item in history
         ]
         return signal

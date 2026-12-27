@@ -7,7 +7,7 @@ import json
 import sys
 
 from threat_signal_console import __version__, calibration, config, pipeline
-from threat_signal_console.models import Source
+from threat_signal_console.models import Source, parse_time
 from threat_signal_console.store import Store, StoreError
 
 
@@ -32,6 +32,7 @@ def main(argv: list[str] | None = None) -> int:
     serve = commands.add_parser("serve", help="Run the console and its API")
     serve.add_argument("--host", default="127.0.0.1", help="Default 127.0.0.1. The API has no login; do not expose it.")
     serve.add_argument("--port", type=int, default=8000)
+    serve.add_argument("--as-of", help="Judge the age of escalations from this date (YYYY-MM-DD) instead of today; for dated example data")
 
     commands.add_parser("status", help="Counts, sources and the audit log head")
     commands.add_parser("verify", help="Check the audit log's hash chain and compare it with the index")
@@ -41,6 +42,7 @@ def main(argv: list[str] | None = None) -> int:
     thresholds = commands.add_parser("thresholds", help="Show or change thresholds")
     for name in ("velocity", "credibility", "volume-floor", "provenance-floor", "similarity-ceiling"):
         thresholds.add_argument(f"--{name}", type=float)
+    thresholds.add_argument("--kev-recent-days", type=float, help="A KEV listing this many days old or newer escalates (default 7)")
     thresholds.add_argument("--set-by", default="cli", help="Who is making the change (recorded in the audit log)")
 
     args = parser.parse_args(argv)
@@ -59,7 +61,11 @@ def _run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
 
         from threat_signal_console.web.app import create_app
 
-        uvicorn.run(create_app(data_dir), host=args.host, port=args.port)
+        try:
+            as_of = parse_time(args.as_of) if args.as_of else None
+        except ValueError:
+            parser.error(f"--as-of needs a date like 2026-11-11, got {args.as_of!r}")
+        uvicorn.run(create_app(data_dir, as_of), host=args.host, port=args.port)
         return 0
 
     store = Store(data_dir)
@@ -96,8 +102,10 @@ def _run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
             )
             for reason in run.get("rejected_examples", []):
                 print(f"    rejected: {reason}")
-        by_state = store.status()["by_state"]
-        print("Signals now: " + (", ".join(f"{count} {state.lower()}" for state, count in sorted(by_state.items())) or "none"))
+            if run["signals_rescored"]:
+                print(f"    {run['signals_rescored']} stored signal(s) re-scored under the current scoring version")
+        counts = pipeline.list_signals(store)["counts"]
+        print("Signals now: " + (", ".join(f"{count} {state.lower()}" for state, count in sorted(counts.items()) if count) or "none"))
         return 1 if failed else 0
 
     if args.command == "status":
@@ -126,6 +134,7 @@ def _run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
                 "volume_floor": args.volume_floor,
                 "provenance_floor": args.provenance_floor,
                 "similarity_ceiling": args.similarity_ceiling,
+                "kev_recent_days": args.kev_recent_days,
             }.items()
             if value is not None
         }

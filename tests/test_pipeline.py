@@ -1,7 +1,7 @@
 import json
 
 import pytest
-from conftest import EXAMPLES, by_label
+from conftest import EXAMPLE_DATE, EXAMPLES, by_label
 
 from threat_signal_console import calibration, config, pipeline
 from threat_signal_console.models import Source
@@ -64,7 +64,7 @@ def test_failed_fetch_is_recorded_not_raised(store, tmp_path):
 
 def test_preview_does_not_change_anything(loaded):
     events = loaded.status()["audit_events"]
-    preview = pipeline.list_signals(loaded, {"credibility": 0.45})
+    preview = pipeline.list_signals(loaded, {"credibility": 0.45}, EXAMPLE_DATE)
     assert preview["preview"] and preview["counts"]["ESCALATED"] == 2
     assert loaded.status()["audit_events"] == events and by_label(loaded)["CVE-2099-0003"]["state"] == "WATCHED"
 

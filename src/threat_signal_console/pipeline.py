@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from threat_signal_console import gates, ingest
@@ -62,6 +62,12 @@ def ingest_source(store: Store, source: Source, now: datetime | None = None) -> 
 
     store.write(events)
     run["signals_evaluated"] = len(evaluate_signals(store, affected, trigger="observation"))
+    outdated = [
+        signal_id
+        for signal_id, evaluation in store.latest_evaluations().items()
+        if evaluation.get("scoring_version", 1) != gates.SCORING_VERSION
+    ]
+    run["signals_rescored"] = len(evaluate_signals(store, outdated, trigger="scoring_version"))
     store.write([("INGEST_RUN", run)])
     return run
 
@@ -91,15 +97,19 @@ def evaluate_signals(store: Store, signal_ids: set[str] | list[str], trigger: st
             evaluation["subject_key"] = subject_key
             evaluation["subject_label"] = subject_label(subject_key, signal_id)
             before = previous.get(signal_id)
-            if before and all(before[key] == evaluation[key] for key in ("scores", "state", "reason", "observation_ids", "detail")):
+            compared = ("scoring_version", "scores", "state", "reason", "observation_ids", "detail")
+            if before and all(before.get(key) == evaluation[key] for key in compared):
                 continue
             events.append(("EVALUATION", evaluation))
     store.write(events)
     return [payload for _, payload in events]
 
 
-def present(signal: dict[str, Any], thresholds: Thresholds) -> dict[str, Any]:
-    """Flatten a stored signal for the API, deciding its state under the given thresholds."""
+def present(signal: dict[str, Any], thresholds: Thresholds, now: datetime | None = None) -> dict[str, Any]:
+    """Flatten a stored signal for the API, deciding its state under the given thresholds.
+
+    ``now`` is only used to tell whether an escalation is still current.
+    """
     evaluation = signal.pop("evaluation", None)
     if evaluation is None:
         signal.update(
@@ -111,25 +121,36 @@ def present(signal: dict[str, Any], thresholds: Thresholds) -> dict[str, Any]:
                 "scores": None,
                 "detail": None,
                 "as_of": None,
+                "scoring_version": None,
+                "aged": False,
+                "age_days": None,
             }
         )
         return signal
-    decision = gates.decide(evaluation["scores"], evaluation["detail"]["novelty"], thresholds)
+    decision = gates.decide(evaluation["scores"], evaluation["detail"]["novelty"], thresholds, evaluation["detail"].get("kev"))
     signal.update(decision)
+    signal.update(gates.escalation_age({**evaluation, **decision}, thresholds, now or datetime.now(UTC)))
+    signal["scoring_version"] = evaluation.get("scoring_version", 1)
     signal["scores"] = evaluation["scores"]
     signal["detail"] = evaluation["detail"]
     signal["as_of"] = evaluation["as_of"]
     return signal
 
 
-def list_signals(store: Store, overrides: dict[str, float] | None = None) -> dict[str, Any]:
-    """All signals with their triage state. ``overrides`` previews other thresholds without saving them."""
+def list_signals(store: Store, overrides: dict[str, float] | None = None, now: datetime | None = None) -> dict[str, Any]:
+    """All signals with their triage state. ``overrides`` previews other thresholds without saving them.
+
+    ``counts["ESCALATED"]`` holds current escalations only; older ones are in ``counts["AGED"]``.
+    """
     saved = store.current_thresholds()
     active = Thresholds.from_dict({**saved.to_dict(), **(overrides or {})})
-    signals = [present(signal, active) for signal in store.list_signals()]
-    counts = {gates.ESCALATED: 0, gates.WATCHED: 0, gates.DROPPED: 0}
+    now = now or datetime.now(UTC)
+    signals = [present(signal, active, now) for signal in store.list_signals()]
+    counts = {gates.ESCALATED: 0, gates.WATCHED: 0, gates.DROPPED: 0, "AGED": 0}
     for signal in signals:
-        if signal["state"] in counts:
+        if signal["aged"]:
+            counts["AGED"] += 1
+        elif signal["state"] in counts:
             counts[signal["state"]] += 1
     return {
         "thresholds": active.to_dict(),
@@ -151,7 +172,7 @@ def set_thresholds(store: Store, changes: dict[str, float], set_by: str) -> dict
 
     events = []
     for evaluation in store.latest_evaluations().values():
-        decision = gates.decide(evaluation["scores"], evaluation["detail"]["novelty"], updated)
+        decision = gates.decide(evaluation["scores"], evaluation["detail"]["novelty"], updated, evaluation["detail"].get("kev"))
         if (decision["state"], decision["reason"]) == (evaluation["state"], evaluation["reason"]):
             continue
         evaluation = {key: value for key, value in evaluation.items() if key != "seq"}
@@ -202,11 +223,13 @@ def record_verdict(store: Store, signal_id: str, analyst_id: str, call: str, not
         "reason_at_verdict": evaluation["reason"],
         "evaluation_seq": signal["evaluation_seq"],
         "snapshot": {
+            "scoring_version": evaluation.get("scoring_version", 1),
             "scores": evaluation["scores"],
             "thresholds": store.current_thresholds().to_dict(),
             "novelty": {
                 key: evaluation["detail"]["novelty"][key] for key in ("max_similarity", "most_similar_signal", "new_indicator_count")
             },
+            "kev": evaluation["detail"].get("kev"),
             "best_tier": signal["best_tier"],
             "sources": [source["id"] for source in signal["sources"]],
         },

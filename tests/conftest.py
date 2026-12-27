@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -6,6 +7,7 @@ from threat_signal_console import config, pipeline
 from threat_signal_console.store import Store
 
 EXAMPLES = Path(__file__).parent.parent / "examples"
+EXAMPLE_DATE = datetime(2026, 11, 11, tzinfo=UTC)  # the example feeds end here
 
 
 @pytest.fixture
@@ -23,4 +25,4 @@ def loaded(store):
 
 
 def by_label(store):
-    return {signal["label"]: signal for signal in pipeline.list_signals(store)["signals"]}
+    return {signal["label"]: signal for signal in pipeline.list_signals(store, now=EXAMPLE_DATE)["signals"]}
