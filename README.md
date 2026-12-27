@@ -58,7 +58,7 @@ Running `make help` lists every available task. For environments without `make`,
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements-dev.lock && pip install --no-deps -e .
 threat-signal-console --data-dir demo-data ingest --sources examples/sources.toml
-threat-signal-console --data-dir demo-data serve
+threat-signal-console --data-dir demo-data serve --as-of 2026-11-11
 ```
 
 ## [Configuration]
@@ -71,6 +71,7 @@ The console is configured through a small number of command-line options, two of
 | `--sources` or `TSC_SOURCES` | `config/sources.toml` | The sources file that `ingest` reads. Because the default path is relative to the current folder, run the command from the repository root or pass the path explicitly. |
 | `serve --host` | `127.0.0.1` | The address the server binds to. Since the API has no login, it should not be bound to a public address. |
 | `serve --port` | `8000` | The port the server listens on. |
+| `serve --as-of` | today | The date from which the age of an escalation is judged. It exists for dated example data, and `make demo` uses it. |
 
 Each entry in the sources file defines an `id`, a `name`, a `kind` (`kev` or `stix`), a `tier` from 1 to 4, and either a `url` or a `path`. Paths are resolved relative to the folder containing the sources file. The optional `max_age_days` setting skips older items, and `enabled = false` turns a source off without removing it.
 
@@ -155,21 +156,36 @@ The console applies the following rules in order, and the first rule that matche
 | 2 | Credibility is below the provenance floor (0.40) | Dropped | `PROVENANCE_BELOW_FLOOR` |
 | 3 | Similarity to an earlier signal is 0.85 or higher, with no new indicator | Dropped | `REDUNDANT` |
 | 4 | Credibility and velocity both meet their pass marks (0.65 each) | Escalated | `PASSED_ALL_GATES` |
-| 5 | Credibility meets its pass mark, but velocity does not | Watched | `VELOCITY_BELOW_THRESHOLD` |
-| 6 | Velocity meets its pass mark, but credibility does not | Watched | `CREDIBILITY_BELOW_THRESHOLD` |
-| 7 | Neither meets its pass mark | Dropped | `BELOW_BOTH_THRESHOLDS` |
+| 5 | Credibility meets its pass mark, and CISA KEV links the vulnerability to ransomware | Escalated | `KEV_RANSOMWARE` |
+| 6 | Credibility meets its pass mark, and the KEV listing was at most 7 days old when the console first stored it | Escalated | `KEV_RECENT` |
+| 7 | Credibility meets its pass mark, but velocity does not | Watched | `VELOCITY_BELOW_THRESHOLD` |
+| 8 | Velocity meets its pass mark, but credibility does not | Watched | `CREDIBILITY_BELOW_THRESHOLD` |
+| 9 | Neither meets its pass mark | Dropped | `BELOW_BOTH_THRESHOLDS` |
 
-At the default settings, these rules have three practical consequences. First, a single mention from a Tier 1 or Tier 2 source clears the volume floor, while Tier 3 sources need two mentions in a week and Tier 4 sources need four. Second, Tier 4 chatter can reach a credibility of at most 0.30, so it can never clear the provenance floor on its own, regardless of how much of it there is. Third, a single mention never registers as a spike: one KEV entry with no other reporting scores 0.33 on velocity and is placed on the watch list, and it escalates only when a second source reports the same CVE within 24 hours. A deployment that relies on KEV alone should therefore expect most signals to be watched rather than escalated.
+At the default settings, these rules have three practical consequences. First, a single mention from a Tier 1 or Tier 2 source clears the volume floor, while Tier 3 sources need two mentions in a week and Tier 4 sources need four. Second, Tier 4 chatter can reach a credibility of at most 0.30, so it can never clear the provenance floor on its own, regardless of how much of it there is. Third, a single mention never registers as a spike: it scores 0.33 on velocity, so a lone advisory is watched until a second report of the same CVE arrives within 24 hours.
+
+Rules 5 and 6 are the exception to that third point. A KEV listing means that exploitation has been confirmed, so a recent or ransomware-linked listing stands in for the velocity gate. It does not excuse the volume, credibility, or novelty gates. Any other KEV entry with no further reporting is watched.
+
+### [When an Escalation Stops Being Current]
+
+An escalation is marked as aged once it is no longer news. A `KEV_RECENT` escalation ages when the listing is more than 7 days old, and every other escalation ages when nothing new has been observed for more than 30 days. Aged escalations are shown separately and are left out of the escalated count.
+
+Aging is worked out when the signals are read. It does not change a signal's state, its scores, or the audit log, so a program that reads the log directly will still see `ESCALATED` and must judge the age for itself. For the same reason, `by_state` in the `status` output counts states as they were recorded.
+
+### [Scoring Version]
+
+Every evaluation and verdict records the version of the scoring rules it was made under. When the rules change, the next successful ingest re-scores the stored signals, and the calibration report measures only the verdicts made under the current version. Records written before versions existed count as version 1.
 
 The gate constants are defined at the top of `src/threat_signal_console/gates.py`, and the default thresholds are defined in its `Thresholds` class. These values are reasonable starting points rather than tuned settings.
 
 ### [Adjusting Thresholds]
 
-The pass marks for velocity and credibility can be adjusted from the console page. Moving a slider previews the effect by re-triaging the signals on screen without saving anything. Selecting "Save and re-triage" stores the new values, records who made the change, and logs a new evaluation for every signal whose state changed as a result. The three fixed values, which are the volume floor, the provenance floor, and the similarity ceiling, are changed from the command line:
+The pass marks for velocity and credibility can be adjusted from the console page. Moving a slider previews the effect by re-triaging the signals on screen without saving anything. Selecting "Save and re-triage" stores the new values, records who made the change, and logs a new evaluation for every signal whose state changed as a result. The remaining values, which are the volume floor, the provenance floor, the similarity ceiling, and the number of days a KEV listing counts as recent, are changed from the command line:
 
 ```bash
 threat-signal-console thresholds
 threat-signal-console thresholds --provenance-floor 0.45 --set-by matt
+threat-signal-console thresholds --kev-recent-days 14 --set-by matt
 ```
 
 ## [Verdicts and Calibration]

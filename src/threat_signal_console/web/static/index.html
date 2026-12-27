@@ -65,6 +65,7 @@
   .title { font-family: var(--sans); color: var(--muted); max-width: 320px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .tag { display: inline-block; padding: 1px 6px; border: 1px solid var(--line-2); border-radius: 4px; font: 11px var(--mono); white-space: nowrap; }
   .tag.ESCALATED { color: var(--red); border-color: rgba(248, 113, 113, .5); background: rgba(248, 113, 113, .1); }
+  .tag.ESCALATED.aged { color: var(--muted); border-color: var(--line-2); background: none; }
   .tag.WATCHED { color: var(--amber); border-color: rgba(251, 191, 36, .5); background: rgba(251, 191, 36, .1); }
   .tag.DROPPED { color: var(--muted); background: rgba(100, 116, 139, .15); }
   .tag.cyan { color: var(--cyan); border-color: rgba(34, 211, 238, .4); }
@@ -109,6 +110,7 @@
     </div>
     <div class="counters">
       <div class="counter"><span class="dot" style="background:var(--red)"></span>Escalated <b id="n-escalated" style="color:var(--red)">0</b></div>
+      <div class="counter" title="Escalated earlier, with nothing new since"><span class="dot" style="background:var(--dim)"></span>Aged <b id="n-aged">0</b></div>
       <div class="counter"><span class="dot" style="background:var(--amber)"></span>Watched <b id="n-watched" style="color:var(--amber)">0</b></div>
       <div class="counter"><span class="dot" style="background:var(--slate)"></span>Dropped <b id="n-dropped">0</b></div>
       <button class="btn" id="refresh">Refresh</button>
@@ -200,6 +202,8 @@
 
 // ---------------------------------------------------------------- helpers
 const $ = (id) => document.getElementById(id);
+const stateTag = (signal) => h("span", { class: "tag " + signal.state + (signal.aged ? " aged" : ""), title: signal.aged ? "Escalated earlier; no longer current" : "" }, signal.state + (signal.aged ? " · AGED" : ""));
+const colorOf = (signal) => (signal.aged ? "#64748b" : COLORS[signal.state] || "#64748b");
 const COLORS = { ESCALATED: "#ef4444", WATCHED: "#f59e0b", DROPPED: "#64748b" };
 const GATES = [
   { key: "volume", name: "Gate 01 · Volume", color: "#94a3b8" },
@@ -336,9 +340,13 @@ function render() {
   $("v-vel").textContent = f2(state.vel); $("v-cred").textContent = f2(state.cred);
   $("preview-banner").hidden = !isPreview();
   const visible = visibleSignals();
-  const counts = { ESCALATED: 0, WATCHED: 0, DROPPED: 0 };
-  for (const signal of visible) if (signal.state in counts) counts[signal.state] += 1;
+  const counts = { ESCALATED: 0, WATCHED: 0, DROPPED: 0, AGED: 0 };
+  for (const signal of visible) {
+    const key = signal.aged ? "AGED" : signal.state;
+    if (key in counts) counts[key] += 1;
+  }
   $("n-escalated").textContent = counts.ESCALATED;
+  $("n-aged").textContent = counts.AGED;
   $("n-watched").textContent = counts.WATCHED;
   $("n-dropped").textContent = counts.DROPPED;
   const total = state.data ? state.data.signals.length : 0;
@@ -354,6 +362,7 @@ function renderStatus() {
   const last = status.last_ingest;
   const parts = [status.signals + " signals from " + status.observations + " observations", status.verdicts + " verdicts"];
   parts.push(last ? "last ingest " + when(last.at) + " (" + last.source_id + (last.error ? ", failed" : "") + ")" : "nothing ingested yet");
+  if (status.fixed_date) parts.push("ages shown as of " + status.fixed_date.slice(0, 10));
   $("status-line").textContent = parts.join(" · ");
   $("audit-head").textContent = status.audit_events
     ? status.audit_events + " events · head " + status.audit_head_hash.slice(0, 12) + "…" : "empty";
@@ -422,7 +431,7 @@ function renderChart(signals) {
     const signal = point.signal, chosen = signal.signal_id === state.selected;
     const group = svg("g", { transform: "translate(" + point.px.toFixed(1) + "," + point.py.toFixed(1) + ")", style: "cursor:pointer" });
     if (chosen) group.append(svg("circle", { r: point.radius + 5, fill: "none", stroke: "#22d3ee", "stroke-width": 2, "stroke-dasharray": "3,2" }));
-    group.append(svg("circle", { r: point.radius, fill: COLORS[signal.state] || "#64748b", "fill-opacity": 0.8, stroke: chosen ? "#fff" : "#0a0e17", "stroke-width": chosen ? 2 : 1.2 }));
+    group.append(svg("circle", { r: point.radius, fill: colorOf(signal), "fill-opacity": 0.8, stroke: chosen ? "#fff" : "#0a0e17", "stroke-width": chosen ? 2 : 1.2 }));
     if ((showLabels && point.index === 0) || chosen) group.append(svg("text", { x: point.radius + 4, y: 3, fill: chosen ? "#fff" : "#cbd5e1", ...mono, "font-weight": chosen ? "700" : "400" }, signal.label.length > 22 ? signal.title.slice(0, 22) + "…" : signal.label));
     group.addEventListener("click", () => select(signal.signal_id));
     group.addEventListener("mousemove", (event) => {
@@ -469,7 +478,7 @@ function renderTable(signals, total) {
       h("td", {}, h("span", { class: "tag" }, "T" + signal.best_tier)),
       h("td", {}, signal.source_count + " · " + signal.observation_count + " obs"),
       score("volume"), score("velocity"), score("credibility"), score("novelty"),
-      h("td", {}, h("span", { class: "tag " + signal.state }, signal.state), " ", h("span", { class: "small" }, signal.reason)),
+      h("td", {}, stateTag(signal), " ", h("span", { class: "small" }, signal.reason)),
       h("td", {}, signal.verdict_count || ""),
     ));
   }
@@ -517,12 +526,13 @@ function renderInspector() {
   parts.push(h("div", {},
     h("div", { class: "row between" },
       h("span", { class: "mono", style: "font-size:15px;font-weight:700" }, signal.label),
-      h("span", { class: "tag " + signal.state }, signal.state)),
+      stateTag(signal)),
     h("div", { style: "font-weight:600;margin-top:2px" }, signal.title),
     signal.description ? h("div", { style: "color:var(--muted);margin-top:4px" }, signal.description) : null,
     h("div", { class: "small", style: "margin-top:4px" }, "First seen " + when(signal.first_seen) + " · last seen " + when(signal.last_seen))));
 
-  parts.push(h("div", { class: "box why" }, h("h3", {}, isPreview() ? "Why (under the previewed pass marks)" : "Why"), signal.summary));
+  parts.push(h("div", { class: "box why" }, h("h3", {}, isPreview() ? "Why (under the previewed pass marks)" : "Why"), signal.summary,
+    signal.aged ? h("div", { class: "small", style: "margin-top:6px" }, "No longer current: " + signal.age_days + " days old. It keeps its state in the log and can still be judged.") : null));
 
   if (signal.scores) parts.push(h("div", { class: "box" }, GATES.map((gate) => gateRow(gate, signal, th))));
 

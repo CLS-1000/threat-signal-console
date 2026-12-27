@@ -10,12 +10,14 @@ from __future__ import annotations
 
 import sys
 import tempfile
+from datetime import UTC, datetime
 from pathlib import Path
 
 from threat_signal_console import calibration, config, pipeline
 from threat_signal_console.store import Store
 
 SOURCES = Path(__file__).parent / "sources.toml"
+AS_OF = datetime(2026, 11, 11, tzinfo=UTC)  # the example feeds are dated; judge their age from then
 
 
 def main() -> int:
@@ -28,7 +30,7 @@ def main() -> int:
             print(f"  {source.id} (tier {source.tier}): {run['new']} new, {run['signals_evaluated']} signal(s) evaluated")
 
         print("\n[Triage]")
-        signals = pipeline.list_signals(store)["signals"]
+        signals = pipeline.list_signals(store, now=AS_OF)["signals"]
         print(f"  {'state':<10} {'reason':<28} {'vol':>5} {'vel':>5} {'cred':>5} {'nov':>5}  subject")
         for signal in sorted(signals, key=lambda item: (item["state"], item["label"])):
             scores = signal["scores"]

@@ -5,6 +5,7 @@ There is no login. Run it on 127.0.0.1 or behind something that authenticates.
 
 from __future__ import annotations
 
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -13,7 +14,8 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from threat_signal_console import __version__, calibration, config, pipeline
-from threat_signal_console.models import TIER_LABELS
+from threat_signal_console.gates import KEV_RECENT_DAYS_MAX, SCORING_VERSION
+from threat_signal_console.models import TIER_LABELS, to_iso
 from threat_signal_console.store import Store, StoreError
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -33,9 +35,11 @@ class ThresholdsRequest(BaseModel):
     volume_floor: float | None = Field(default=None, ge=0.0, le=1.0)
     provenance_floor: float | None = Field(default=None, ge=0.0, le=1.0)
     similarity_ceiling: float | None = Field(default=None, ge=0.0, le=1.0)
+    kev_recent_days: float | None = Field(default=None, ge=0.0, le=KEV_RECENT_DAYS_MAX)
 
 
-def create_app(data_dir: str | Path | None = None) -> FastAPI:
+def create_app(data_dir: str | Path | None = None, as_of: datetime | None = None) -> FastAPI:
+    """Build the app. ``as_of`` fixes the date used for aging, so dated example data can be shown as it was."""
     store = Store(config.data_dir(data_dir))
     app = FastAPI(
         title="Threat Signal Console",
@@ -50,7 +54,14 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
 
     @app.get("/api/v1/status")
     def status() -> dict[str, Any]:
-        return {"version": __version__, "tiers": TIER_LABELS, "thresholds": store.current_thresholds().to_dict(), **store.status()}
+        return {
+            "version": __version__,
+            "scoring_version": SCORING_VERSION,
+            "fixed_date": to_iso(as_of) if as_of else None,
+            "tiers": TIER_LABELS,
+            "thresholds": store.current_thresholds().to_dict(),
+            **store.status(),
+        }
 
     @app.get("/api/v1/signals")
     def signals(
@@ -58,14 +69,14 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
         credibility: float | None = Query(None, ge=0.0, le=1.0, description="Preview a different credibility pass mark"),
     ) -> dict[str, Any]:
         overrides = {name: value for name, value in (("velocity", velocity), ("credibility", credibility)) if value is not None}
-        return pipeline.list_signals(store, overrides)
+        return pipeline.list_signals(store, overrides, as_of)
 
     @app.get("/api/v1/signals/{signal_id}")
     def signal(signal_id: str) -> dict[str, Any]:
         found = store.get_signal(signal_id)
         if found is None:
             raise HTTPException(status_code=404, detail="No such signal")
-        return pipeline.present(found, store.current_thresholds())
+        return pipeline.present(found, store.current_thresholds(), as_of)
 
     @app.get("/api/v1/verdicts")
     def verdicts(limit: int = Query(100, ge=1, le=1000)) -> list[dict[str, Any]]:

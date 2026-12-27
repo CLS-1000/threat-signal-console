@@ -44,5 +44,5 @@ The console started from a draft package named "Cache-22 CTI Triage Pipeline" pl
 
 - **A signal is a subject, not an item.** Observations about one CVE are scored together. The draft scored each item alone.
 - **Volume is weighted by tier.** Without that, either a single authoritative entry gets dropped for low volume or the gate does nothing.
-- **A single mention scores 0.33 on velocity.** So a KEV entry alone is watched, not escalated. If a Tier 1 listing should escalate on its own, that is a rule to add, not a threshold to tune.
+- **A single mention scores 0.33 on velocity.** So a KEV entry alone is watched, not escalated. If a Tier 1 listing should escalate on its own, that is a rule to add, not a threshold to tune. (Added since: recent or ransomware-linked KEV listings now escalate. See the README.)
 - **Verdict vocabulary changed** from outcome labels to analyst calls.

@@ -1,4 +1,5 @@
 import pytest
+from conftest import EXAMPLE_DATE
 from fastapi.testclient import TestClient
 
 from threat_signal_console.web.app import create_app
@@ -6,7 +7,7 @@ from threat_signal_console.web.app import create_app
 
 @pytest.fixture
 def client(loaded):
-    return TestClient(create_app(loaded.dir))
+    return TestClient(create_app(loaded.dir, EXAMPLE_DATE))
 
 
 def find(client, label):
@@ -21,7 +22,7 @@ def test_console_page_is_self_contained(client):
 
 def test_signals_and_preview(client):
     body = client.get("/api/v1/signals").json()
-    assert body["preview"] is False and body["counts"] == {"ESCALATED": 1, "WATCHED": 3, "DROPPED": 3}
+    assert body["preview"] is False and body["counts"] == {"ESCALATED": 1, "WATCHED": 3, "DROPPED": 3, "AGED": 0}
     preview = client.get("/api/v1/signals", params={"credibility": 0.45}).json()
     assert preview["preview"] is True and preview["counts"]["ESCALATED"] == 2
     assert client.get("/api/v1/signals", params={"credibility": 2}).status_code == 422
