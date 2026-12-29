@@ -4,6 +4,7 @@
 #
 # kind  "kev"  = CISA Known Exploited Vulnerabilities catalog (JSON)
 #       "stix" = a STIX 2.1 bundle (JSON), from a url or a local path
+#       "rss"  = an advisory feed in RSS 2.0 or Atom, such as a CERT or a vendor
 #
 # tier  1 = authoritative catalog        2 = vendor or CERT advisory
 #       3 = open-source reporting        4 = unverified chatter
@@ -18,6 +19,28 @@ kind = "kev"
 tier = 1
 url = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
 max_age_days = 30   # only entries added in the last 30 days; remove to load the whole catalog
+enabled = true
+
+# These two write their own reports, so they can corroborate KEV. Two feeds are left
+# out on purpose: CISA's own advisories feed announces KEV additions, and most Canadian
+# Centre for Cyber Security items that match KEV are updates saying CISA added the CVE.
+
+[[source]]
+id = "cert-fr-alerts"
+name = "CERT-FR alerts"
+kind = "rss"
+tier = 2
+url = "https://www.cert.ssi.gouv.fr/alerte/feed/"
+max_age_days = 30
+enabled = true
+
+[[source]]
+id = "cisco-psirt"
+name = "Cisco security advisories"
+kind = "rss"
+tier = 2
+url = "https://sec.cloudapps.cisco.com/security/center/psirtrss20/CiscoSecurityAdvisory.xml"
+max_age_days = 30
 enabled = true
 
 # Add your own STIX 2.1 feeds here, for example:

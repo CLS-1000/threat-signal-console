@@ -96,7 +96,7 @@ class Source:
 
     id: str
     name: str
-    kind: str  # "kev" or "stix"
+    kind: str  # "kev", "stix" or "rss"
     tier: int
     location: str  # URL or local path
     max_age_days: int | None = None

@@ -24,7 +24,7 @@ def main(argv: list[str] | None = None) -> int:
     ingest.add_argument("--sources", help="Sources file (default: config/sources.toml, or $TSC_SOURCES)")
     ingest.add_argument("--source", action="append", help="Only this source id (repeatable); also runs disabled sources")
     ingest.add_argument("--file", help="Ingest one local file or URL instead of the sources file")
-    ingest.add_argument("--kind", choices=["kev", "stix"], help="With --file: feed format")
+    ingest.add_argument("--kind", choices=config.KINDS, help="With --file: feed format")
     ingest.add_argument("--tier", type=int, choices=[1, 2, 3, 4], help="With --file: source tier")
     ingest.add_argument("--name", help="With --file: source name shown to analysts")
     ingest.add_argument("--id", help="With --file: source id (default: derived from the name)")
@@ -100,6 +100,8 @@ def _run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
                 f"{run['rejected']} rejected, {run['skipped_old']} older than the cutoff; "
                 f"{run['signals_evaluated']} signal(s) evaluated"
             )
+            if run["left_out"]:
+                print("    left out: " + ", ".join(f"{count} {reason}" for reason, count in sorted(run["left_out"].items())))
             if run["links_stored"] or run["links_waiting"]:
                 waiting = f", {run['links_waiting']} waiting for an item that is not stored" if run["links_waiting"] else ""
                 print(f"    {run['links_stored']} link(s) stored{waiting}")

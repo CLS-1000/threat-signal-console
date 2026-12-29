@@ -8,6 +8,7 @@ All notable changes to this project are listed here. The format follows [Keep a 
 - **KEV listing rule.** A credible CISA KEV entry escalates without a velocity spike if it was at most 7 days old when first stored (`KEV_RECENT`) or is linked to ransomware (`KEV_RANSOMWARE`). The number of days is set with `thresholds --kev-recent-days`.
 - **Aging.** Escalations that are no longer current are marked as aged and left out of the escalated count. The audit log is not changed.
 - **Scoring version** on every evaluation and verdict. Stored signals are re-scored on the next ingest after the rules change, and calibration measures only verdicts made under the current version.
+- **Advisory feeds.** A new `rss` source kind reads RSS 2.0 and Atom. CERT-FR alerts and Cisco security advisories are enabled in `config/sources.toml`. Items that only repeat a KEV listing are left out, and a feed that repeats itself counts once.
 - **Linked signals.** STIX relationships are stored and shown in the inspector and the API, together with signals that name the same CVE. Links never change a score.
 - `serve --as-of`, which judges ages from a fixed date so that dated example data displays as intended.
 

@@ -9,13 +9,14 @@ import urllib.request
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 from threat_signal_console import __version__
-from threat_signal_console.ingest import kev, stix
+from threat_signal_console.ingest import kev, rss, stix
 from threat_signal_console.models import Observation, Relationship, Source
 
 MAX_FEED_BYTES = 50 * 1024 * 1024
-ADAPTERS = {"kev": kev.normalize, "stix": stix.normalize}
+ADAPTERS = {"kev": kev.normalize, "stix": stix.normalize, "rss": rss.normalize}
 
 
 class IngestError(RuntimeError):
@@ -27,6 +28,7 @@ class NormalizeResult:
     observations: list[Observation] = field(default_factory=list)
     rejected: list[str] = field(default_factory=list)  # one reason per item the adapter refused
     skipped_old: int = 0
+    left_out: dict[str, int] = field(default_factory=dict)  # valid items an adapter passes over, counted by reason
     relationships: list[Relationship] = field(default_factory=list)
 
 
@@ -43,7 +45,7 @@ def fetch(location: str, timeout: float = 30.0, attempts: int = 3) -> bytes:
     request = urllib.request.Request(
         location,
         headers={
-            "Accept": "application/json, application/stix+json;version=2.1",
+            "Accept": "application/json, application/stix+json;version=2.1, application/rss+xml, application/atom+xml, application/xml;q=0.9, */*;q=0.1",
             "User-Agent": f"threat-signal-console/{__version__}",
         },
     )
@@ -66,10 +68,17 @@ def fetch(location: str, timeout: float = 30.0, attempts: int = 3) -> bytes:
 
 def normalize(source: Source, body: bytes, now: datetime | None = None) -> NormalizeResult:
     """Parse a fetched feed with the adapter for the source's kind."""
-    try:
-        document = json.loads(body.decode("utf-8-sig"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as error:
-        raise IngestError(f"{source.id}: feed is not valid JSON ({error})") from error
+    document: Any
+    if source.kind == "rss":
+        try:
+            document = rss.parse(body)
+        except (rss.ET.ParseError, ValueError) as error:
+            raise IngestError(f"{source.id}: feed is not valid RSS or Atom ({error})") from error
+    else:
+        try:
+            document = json.loads(body.decode("utf-8-sig"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as error:
+            raise IngestError(f"{source.id}: feed is not valid JSON ({error})") from error
     try:
         adapter = ADAPTERS[source.kind]
     except KeyError:
