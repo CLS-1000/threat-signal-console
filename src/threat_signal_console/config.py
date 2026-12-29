@@ -8,6 +8,8 @@ from pathlib import Path
 
 from threat_signal_console.models import Source
 
+KINDS = ("kev", "stix", "rss")
+
 DEFAULT_SOURCES_FILE = Path("config/sources.toml")
 
 
@@ -41,8 +43,8 @@ def load_sources(path: str | Path | None = None) -> list[Source]:
             name = str(entry.get("name", source_id))
         except (KeyError, TypeError, ValueError) as error:
             raise ConfigError(f"Bad source entry in {file}: {entry!r} ({error})") from error
-        if kind not in ("kev", "stix"):
-            raise ConfigError(f"Source {source_id}: kind must be 'kev' or 'stix', got {kind!r}")
+        if kind not in KINDS:
+            raise ConfigError(f"Source {source_id}: kind must be one of {', '.join(KINDS)}, got {kind!r}")
         if tier not in (1, 2, 3, 4):
             raise ConfigError(f"Source {source_id}: tier must be 1 to 4, got {tier}")
         if source_id in seen:

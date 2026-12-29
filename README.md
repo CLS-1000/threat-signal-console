@@ -28,7 +28,8 @@ The core pipeline is complete and covered by tests. Several capabilities that a 
 | Hash-chained audit log, verification, and index rebuild | Working. |
 | Login and access control | **Not built.** The API trusts any client that can reach it and accepts the analyst's name as given, so it should remain bound to `127.0.0.1`. |
 | Scheduled ingestion | **Not built.** Ingestion runs on demand; use cron or a systemd timer to schedule it. |
-| TAXII, NVD, RSS, and other feed formats | **Not built.** Only the `kev` and `stix` adapters exist. |
+| RSS and Atom advisory feeds | Working. Tested against the live CERT-FR alerts and Cisco advisories feeds on 2026-12-29. |
+| TAXII, NVD, and other feed formats | **Not built.** Only the `kev`, `stix`, and `rss` adapters exist. |
 | Deployment packaging (nginx, systemd, containers) | **Not built.** |
 | Windows without WSL | Untested. Cross-process locking relies on `fcntl`, which is available only on POSIX systems. |
 
@@ -73,7 +74,7 @@ The console is configured through a small number of command-line options, two of
 | `serve --port` | `8000` | The port the server listens on. |
 | `serve --as-of` | today | The date from which the age of an escalation is judged. It exists for dated example data, and `make demo` uses it. |
 
-Each entry in the sources file defines an `id`, a `name`, a `kind` (`kev` or `stix`), a `tier` from 1 to 4, and either a `url` or a `path`. Paths are resolved relative to the folder containing the sources file. The optional `max_age_days` setting skips older items, and `enabled = false` turns a source off without removing it.
+Each entry in the sources file defines an `id`, a `name`, a `kind` (`kev`, `stix`, or `rss`), a `tier` from 1 to 4, and either a `url` or a `path`. Paths are resolved relative to the folder containing the sources file. The optional `max_age_days` setting skips older items, and `enabled = false` turns a source off without removing it.
 
 ```bash
 threat-signal-console ingest                      # ingest every enabled source
@@ -83,12 +84,22 @@ threat-signal-console ingest --file feed.json --kind stix --tier 3 --name "My fe
 
 Ingestion can be repeated safely. Items that have not changed are skipped, and an item whose content has changed is stored as a revision of the original observation, so an edited advisory is never counted as a second, independent report.
 
+### [Advisory Feeds]
+
+The `rss` kind reads RSS 2.0 and Atom feeds and files each item under the CVEs it names. Three rules keep these feeds from creating false spikes:
+
+- **One feed is one voice.** However many items a feed publishes about a CVE, they count as one report, dated by the earliest.
+- **Items that cite the KEV catalog are left out.** They usually exist because CISA added the CVE, so counting them would let the KEV listing corroborate itself.
+- **Items that name no CVE, or more than 25, are left out.** The second kind is usually a monthly roundup.
+
+Each ingest reports how many items were left out and why. The configured feeds are CERT-FR alerts and Cisco security advisories, both at Tier 2. CERT-FR writes in French, and its titles are shown as published.
+
 ## [Architecture]
 
 The console processes data in a single, linear flow. Feed adapters read each source and produce observations; the pipeline groups those observations into signals; the gates score each signal; and the result is written to the audit log, from which the index, the API, and the console page all read.
 
 ```
-sources.toml ──► ingest/kev.py, ingest/stix.py ──► observations
+sources.toml ──► ingest/kev.py, stix.py, rss.py ──► observations
                                                        │
                        pipeline.py: group by subject (CVE ID, or the STIX object itself)
                                                        │
@@ -113,7 +124,7 @@ The repository is organized as follows:
 config/sources.toml              sources to ingest
 examples/                        synthetic feeds, the script that generates them, and the headless demo
 src/threat_signal_console/
-    ingest/                      kev.py and stix.py, one adapter per feed format
+    ingest/                      kev.py, stix.py, and rss.py, one adapter per feed format
     gates.py                     the four gates and the decision rules
     textsim.py                   TF-IDF similarity for the novelty gate
     pipeline.py                  ingestion, storage, evaluation, thresholds, and verdicts
@@ -251,7 +262,7 @@ The following capabilities are planned, listed in approximate order of priority:
 
 1. **Access control** for the API and the console page, so that the console can run somewhere other than `127.0.0.1`.
 2. **Scheduled ingestion**, replacing the current practice of running `ingest` from cron or a systemd timer.
-3. **Additional feed formats**, beginning with TAXII, NVD, and RSS.
+3. **Additional feed formats**, beginning with NVD and TAXII.
 4. **Deployment packaging**, including a systemd unit and a container image.
 5. **Tuned thresholds**, once enough analyst verdicts exist to calibrate against.
 

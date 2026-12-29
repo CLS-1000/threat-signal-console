@@ -36,6 +36,7 @@ def ingest_source(store: Store, source: Source, now: datetime | None = None) -> 
         "unchanged": 0,
         "rejected": 0,
         "skipped_old": 0,
+        "left_out": {},
         "links_stored": 0,
         "links_waiting": 0,
         "signals_evaluated": 0,
@@ -53,6 +54,7 @@ def ingest_source(store: Store, source: Source, now: datetime | None = None) -> 
     run["rejected"] = len(result.rejected)
     run["rejected_examples"] = result.rejected[:5]
     run["skipped_old"] = result.skipped_old
+    run["left_out"] = result.left_out
 
     known = store.observation_hashes(source.id)
     grouped_under = store.observation_signals(source.id)
